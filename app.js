@@ -765,6 +765,9 @@ function renderCloudStatus({ state, message, account, connected }) {
   const status = byId('cloud-status');
   status.textContent = message;
   status.toggleAttribute('data-error', state === 'error' || state === 'wrong-account');
+  const identity = byId('cloud-account');
+  identity.hidden = !account;
+  identity.textContent = account ? 'Signed in as @' + account.login + '.' : '';
   const caption = byId('storage-caption');
   caption.textContent = state === 'synced' ? 'Progress synced across devices.'
     : state === 'syncing' ? 'Progress saved here. Syncing…'

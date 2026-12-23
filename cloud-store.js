@@ -1,7 +1,6 @@
 class RecallCloudStore {
   #url;
   #publishableKey;
-  #githubLogin;
   #clientPromise;
 
   constructor(config) {
@@ -9,7 +8,6 @@ class RecallCloudStore {
     const publishableKey = String(config?.publishableKey ?? '').trim();
     this.#url = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url) ? url.replace(/\/$/, '') : '';
     this.#publishableKey = /^sb_publishable_[\w-]+$/.test(publishableKey) ? publishableKey : '';
-    this.#githubLogin = String(config?.githubLogin ?? '').trim().toLowerCase();
   }
 
   get configured() {
@@ -53,11 +51,9 @@ class RecallCloudStore {
       .map(({ identity_data: info }) => info?.preferred_username ?? info?.user_name)
       .filter(handle => typeof handle === 'string' && handle.trim())
       .map(handle => handle.trim());
-    const login = this.#githubLogin ? handles.find(handle => handle.toLowerCase() === this.#githubLogin) : handles[0];
+    const login = handles[0];
     if (!login) {
-      const message = this.#githubLogin ? 'Sign in as @' + this.#githubLogin + ' to sync this workspace.'
-        : 'Use GitHub sign-in to sync this workspace.';
-      throw Object.assign(new Error(message), { code: 'WRONG_ACCOUNT' });
+      throw Object.assign(new Error('Use GitHub sign-in to sync this workspace.'), { code: 'WRONG_ACCOUNT' });
     }
     return { id: data.user.id, login };
   }
