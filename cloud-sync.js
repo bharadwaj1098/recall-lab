@@ -8,12 +8,14 @@ class RecallProgressSync {
   #running = null;
   #requested = false;
   #paused = false;
+  #checking = false;
 
-  constructor({ store, progress, onStatus, onMerge }) {
+  constructor({ store, progress, onStatus, onMerge, onScopeChange }) {
     this.store = store;
     this.progress = progress;
     this.onStatus = onStatus;
     this.onMerge = onMerge;
+    this.onScopeChange = onScopeChange;
   }
 
   async initialize() {
@@ -23,30 +25,29 @@ class RecallProgressSync {
       this.#report('unconfigured', 'Cloud sync is not set up. Progress is saved in this browser.');
       return;
     }
-    if (this.#account && this.#connected) return this.syncNow();
 
     const epoch = ++this.#authEpoch;
+    this.#pauseWrites();
+    this.#checking = true;
     try {
       const account = await this.store.account();
       if (epoch !== this.#authEpoch) return;
-      this.#account = account;
+      this.#useAccount(account);
       if (!account) {
-        this.#report('signed-out', 'Sign in with GitHub to sync your progress.');
+        this.#report('signed-out', 'Sign in with GitHub to open your account’s progress.');
         return;
       }
 
-      const binding = this.#readBinding();
-      if (!binding) {
-        this.#report('ready-to-link', 'Enable sync to merge this browser’s saved progress with your account.');
-      } else if (!this.#matches(binding, account)) {
-        this.#report('wrong-account', 'This browser’s progress is linked to a different account or project.');
-      } else {
-        this.#connected = true;
-        await this.syncNow();
+      this.#connected = this.#isEnabled(account);
+      if (!this.#connected) {
+        this.#report('ready-to-link', 'Enable sync to keep this account’s progress up to date across devices.');
       }
     } catch (error) {
       if (epoch === this.#authEpoch) this.#reportError(error);
+    } finally {
+      if (epoch === this.#authEpoch) this.#checking = false;
     }
+    if (epoch === this.#authEpoch && this.#connected) return this.syncNow();
   }
 
   async signIn() {
@@ -54,12 +55,16 @@ class RecallProgressSync {
 
     const epoch = ++this.#authEpoch;
     this.#pauseWrites();
-    this.#paused = false;
+    this.#checking = false;
+    this.#paused = true;
     this.#report('signed-out', 'Opening GitHub sign-in…');
     try {
+      this.#useAccount(null);
       await this.store.signIn();
     } catch (error) {
       if (epoch === this.#authEpoch) this.#reportError(error);
+    } finally {
+      if (epoch === this.#authEpoch) this.#paused = false;
     }
   }
 
@@ -68,32 +73,35 @@ class RecallProgressSync {
 
     const epoch = ++this.#authEpoch;
     this.#pauseWrites();
+    this.#checking = false;
     this.#paused = true;
     this.#report('syncing', 'Signing out of cloud sync…');
 
     try {
+      this.#setScope(null);
       await this.store.signOut();
       if (epoch === this.#authEpoch) {
-        this.#report('signed-out', 'Signed out. Your progress is still saved in this browser.');
+        this.#account = null;
+        this.#report('signed-out', 'Signed out. Sign in again to open your account’s progress.');
       }
     } catch (error) {
       if (epoch === this.#authEpoch) this.#reportError(error);
+    } finally {
+      if (epoch === this.#authEpoch) this.#paused = false;
     }
   }
 
   async connect() {
-    if (!this.#account || !this.store.configured) return;
+    if (!this.#account || !this.store.configured || this.#checking || this.#paused) return;
     try {
-      const binding = this.#readBinding();
-      if (binding && !this.#matches(binding, this.#account)) {
-        this.#report('wrong-account', 'This browser’s progress is linked to a different account or project.');
-        return;
+      const account = this.#account;
+      if (this.progress.storageScope !== this.#scopeFor(account)) {
+        throw new Error('Open your account’s progress before enabling sync.');
       }
 
-      if (!binding) {
-        const record = { project: this.store.project, accountId: this.#account.id };
+      if (!this.#isEnabled(account)) {
         try {
-          localStorage.setItem(RecallProgressSync.#bindingKey, JSON.stringify(record));
+          localStorage.setItem(this.#consentKey(account), 'enabled');
         } catch {
           throw new Error('This browser could not save the cloud sync connection.');
         }
@@ -172,27 +180,41 @@ class RecallProgressSync {
     throw new Error('Cloud progress changed on another device. Your work is saved here. Try Sync now again.');
   }
 
-  #readBinding() {
+  #scopeFor(account) {
+    return account ? this.store.project + '|' + account.id : null;
+  }
+
+  #setScope(scope) {
+    if (this.progress.useStorageScope(scope)) this.onScopeChange?.(scope);
+  }
+
+  #useAccount(account) {
+    this.#account = account;
+    this.#setScope(this.#scopeFor(account));
+  }
+
+  #consentKey(account) {
+    return RecallProgressSync.#bindingKey + ':' + this.#scopeFor(account);
+  }
+
+  #isEnabled(account) {
     try {
-      const value = localStorage.getItem(RecallProgressSync.#bindingKey);
-      if (value === null) return null;
-      const binding = JSON.parse(value);
-      if (typeof binding?.project === 'string' && typeof binding?.accountId === 'string') return binding;
+      return localStorage.getItem(this.#consentKey(account)) === 'enabled';
     } catch {
       throw new Error('This browser could not read the cloud sync connection.');
     }
-    throw new Error('This browser’s cloud sync connection is invalid.');
-  }
-
-  #matches(binding, account) {
-    return binding?.project === this.store.project && binding?.accountId === account.id;
   }
 
   #isActive(account, epoch) {
     if (!this.#connected || this.#account !== account || this.#authEpoch !== epoch) return false;
-    if (!this.#matches(this.#readBinding(), account)) {
-      this.#connected = false;
-      this.#report('wrong-account', 'This browser’s progress is linked to a different account or project.');
+    if (this.progress.storageScope !== this.#scopeFor(account)) {
+      this.#pauseWrites();
+      this.#report('wrong-account', 'Sync paused because the active progress belongs to a different account.');
+      return false;
+    }
+    if (!this.#isEnabled(account)) {
+      this.#pauseWrites();
+      this.#report('ready-to-link', 'Enable sync to keep this account’s progress up to date across devices.');
       return false;
     }
     return true;
@@ -205,7 +227,6 @@ class RecallProgressSync {
 
   #pauseWrites() {
     this.#connected = false;
-    this.#account = null;
     this.#requested = false;
     this.#clearTimer();
   }
@@ -216,7 +237,8 @@ class RecallProgressSync {
 
   #reportError(error) {
     if (error?.code === 'WRONG_ACCOUNT') {
-      this.#connected = false;
+      this.#pauseWrites();
+      this.#useAccount(null);
       this.#report('wrong-account', error.message);
     } else {
       this.#report('error', error instanceof Error ? error.message : 'Cloud sync could not complete. Progress is saved here.');

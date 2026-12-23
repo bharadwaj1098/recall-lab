@@ -1,4 +1,5 @@
 class PracticeProgress {
+  #scope = null;
   static #format = 'recall-lab-progress';
   static #storageKey = 'recall-lab-progress-v4-tracks';
   static #version = 4;
@@ -37,13 +38,22 @@ class PracticeProgress {
       this.atlasTitles.set(deckProblemKey(title), title);
       if (url) this.atlasTitles.set(deckProblemKey(url), title);
     }
-    const saved = this.#readSaved();
-    this.reviews = saved?.reviews ?? {};
-    this.attempts = saved?.attempts ?? [];
-    this.atlasHistory = saved?.atlasHistory ?? [];
-    this.leetcodeProfile = saved?.leetcodeProfile ?? null;
-    this.sprint = saved?.sprint ?? null;
-    this.recallEvents = saved?.recallEvents ?? [];
+    this.#restoreState(this.#readSaved());
+  }
+
+  get storageScope() {
+    return this.#scope;
+  }
+
+  useStorageScope(scope) {
+    if (scope !== null && (typeof scope !== 'string' || !scope.trim())) {
+      throw new TypeError('Choose a valid progress storage scope.');
+    }
+    if (this.#scope === scope) return false;
+
+    this.#scope = scope;
+    this.#restoreState(this.#readSaved());
+    return true;
   }
 
   dueCards() {
@@ -310,7 +320,13 @@ class PracticeProgress {
     return { ...totals, attempts, patterns: counts, starMap, historyMatches };
   }
 
+  get #activeStorageKey() {
+    return this.#scope === null ? PracticeProgress.#storageKey : PracticeProgress.#storageKey + ':account:' + this.#scope;
+  }
+
   #readSaved() {
+    if (this.#scope !== null) return this.#readStored(this.#activeStorageKey);
+
     let saved = null;
     for (const key of [PracticeProgress.#storageKey, 'recall-lab-progress-v4', 'recall-lab-progress-v3', PracticeProgress.#format]) {
       const record = this.#readStored(key);
@@ -355,7 +371,7 @@ class PracticeProgress {
 
   #save(state, notify = true) {
     try {
-      localStorage.setItem(PracticeProgress.#storageKey, JSON.stringify({
+      localStorage.setItem(this.#activeStorageKey, JSON.stringify({
         format: PracticeProgress.#format,
         version: PracticeProgress.#version,
         ...state
@@ -364,13 +380,17 @@ class PracticeProgress {
       throw new Error('This browser could not save your progress. Check that site storage is available and try again.');
     }
 
-    this.reviews = state.reviews;
-    this.attempts = state.attempts;
-    this.atlasHistory = state.atlasHistory;
-    this.leetcodeProfile = state.leetcodeProfile;
-    this.sprint = state.sprint;
-    this.recallEvents = state.recallEvents;
+    this.#restoreState(state);
     if (notify) this.onChange?.();
+  }
+
+  #restoreState(state) {
+    this.reviews = state?.reviews ?? {};
+    this.attempts = state?.attempts ?? [];
+    this.atlasHistory = state?.atlasHistory ?? [];
+    this.leetcodeProfile = state?.leetcodeProfile ?? null;
+    this.sprint = state?.sprint ?? null;
+    this.recallEvents = state?.recallEvents ?? [];
   }
 
   #decode(data) {

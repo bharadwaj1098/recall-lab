@@ -18,11 +18,16 @@ class RecallCloudStore {
     return this.#url;
   }
 
+  get sessionKey() {
+    return 'recall-lab-auth:' + this.#url;
+  }
+
   async #client() {
     if (!this.configured) throw new Error('Set the Supabase project URL and publishable key to enable cloud sync.');
     this.#clientPromise ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm')
       .then(({ createClient }) => createClient(this.#url, this.#publishableKey, {
         auth: {
+          storageKey: this.sessionKey,
           flowType: 'pkce',
           detectSessionInUrl: true,
           persistSession: true,

@@ -1,5 +1,6 @@
 const byId = id => document.getElementById(id);
 let cloudSync;
+let scopeGeneration = 0;
 const progress = new PracticeProgress(problems, concurrencyCards, { onChange: () => cloudSync?.schedule() });
 const problemMap = new Map(problems.map(problem => [problem.title, problem]));
 const concurrencyByTitle = new Map(concurrencyCards.map(card => [card.title, card]));
@@ -318,13 +319,18 @@ function sprintProblemRow(title, detail) {
   return item;
 }
 
+function practiceSessionKey() {
+  return progress.storageScope === null ? sprintSessionKey
+    : sprintSessionKey + ':' + encodeURIComponent(progress.storageScope);
+}
+
 function rememberPracticeSession() {
   try {
     if (!isPracticeQueue()) {
-      sessionStorage.removeItem(sprintSessionKey);
+      sessionStorage.removeItem(practiceSessionKey());
       return;
     }
-    sessionStorage.setItem(sprintSessionKey, JSON.stringify({
+    sessionStorage.setItem(practiceSessionKey(), JSON.stringify({
       mode: session.mode,
       task: session.task,
       day: session.day,
@@ -341,7 +347,7 @@ function rememberPracticeSession() {
 
 function restorePracticeSession() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(sprintSessionKey));
+    const saved = JSON.parse(sessionStorage.getItem(practiceSessionKey()));
     if (!saved ||
         !Array.isArray(saved.titles) || !Array.isArray(saved.reasons) || !Array.isArray(saved.retries)) return;
     const mode = saved.mode ?? 'sprint';
@@ -726,12 +732,16 @@ function exportProgress() {
 
 async function importProgress(file) {
   if (!file) return;
+  const generation = scopeGeneration;
   try {
-    const changes = progress.importData(JSON.parse(await file.text()));
+    const text = await file.text();
+    if (generation !== scopeGeneration) return;
+    const changes = progress.importData(JSON.parse(text));
     renderMergedProgress(changes);
     notice('Imported ' + quantity(changes.reviews, 'review') + ', ' + quantity(changes.attempts, 'attempt') +
       ', and ' + quantity(changes.history ?? 0, 'history record') + '.');
   } catch (error) {
+    if (generation !== scopeGeneration) return;
     notice(error instanceof SyntaxError ? 'Choose a valid Recall Lab JSON backup.' : error.message, true);
   }
 }
@@ -749,6 +759,29 @@ function renderMergedProgress(changes) {
   if (activePage === 'sprint') renderSprint();
   if (activePage === 'concurrency') renderConcurrency();
   if (activePage === 'review') updateAttemptStatus();
+}
+
+function renderProgressScope() {
+  scopeGeneration++;
+  pendingAttempt = null;
+  if (dialog.open) dialog.close();
+  if (historyDialog.open) historyDialog.close();
+  historyForm.reset();
+  byId('library-search').value = '';
+  byId('leetcode-username').value = progress.leetcodeProfile?.username ?? '';
+  byId('profile-summary').hidden = true;
+  byId('profile-summary').replaceChildren();
+  byId('analyze-profile').disabled = false;
+  byId('analyze-profile').textContent = 'Analyze profile';
+  profileStatus('Looks up public stats by username. No sign-in required.');
+  notice('');
+
+  sprintViewDay = progress.sprint?.day ?? 1;
+  session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
+  byId('review-pattern').value = '';
+  restorePracticeSession();
+  renderCard();
+  renderMergedProgress();
 }
 
 const cloudDialog = byId('cloud-dialog');
@@ -787,7 +820,8 @@ cloudSync = new RecallProgressSync({
   store: cloudStore,
   progress,
   onStatus: renderCloudStatus,
-  onMerge: renderMergedProgress
+  onMerge: renderMergedProgress,
+  onScopeChange: renderProgressScope
 });
 
 byId('open-cloud-sync').addEventListener('click', () => cloudDialog.showModal());
@@ -806,8 +840,11 @@ for (const [id, action] of Object.entries(cloudButtons)) {
   });
 }
 window.addEventListener('online', () => cloudSync.initialize());
+window.addEventListener('storage', event => {
+  if (cloudStore.configured && (event.key === cloudStore.sessionKey || event.key === null)) cloudSync.initialize();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') cloudSync.syncNow();
+  if (document.visibilityState === 'visible') cloudSync.initialize();
 });
 
 function profileStatus(message, error = false) {
@@ -856,19 +893,23 @@ byId('profile-form').addEventListener('submit', async event => {
   const username = byId('leetcode-username').value.trim();
   const button = byId('analyze-profile');
   if (button.disabled) return;
+  const generation = scopeGeneration;
   button.disabled = true;
   button.textContent = 'Analyzing…';
   profileStatus('Looking up @' + username + '…');
   try {
     const profile = await lookupLeetCodeProfile(username);
+    if (generation !== scopeGeneration) return;
     progress.saveLeetCodeProfile(profile);
     byId('leetcode-username').value = profile.username;
     renderProfile();
   } catch (error) {
-    profileStatus(error.message, true);
+    if (generation === scopeGeneration) profileStatus(error.message, true);
   } finally {
-    button.disabled = false;
-    button.textContent = 'Analyze profile';
+    if (generation === scopeGeneration) {
+      button.disabled = false;
+      button.textContent = 'Analyze profile';
+    }
   }
 });
 
@@ -876,27 +917,31 @@ const historyDialog = byId('history-dialog');
 const historyForm = byId('history-form');
 byId('open-history').addEventListener('click', () => {
   historyForm.reset();
+  historyForm.querySelector('[type=submit]').disabled = false;
   byId('history-error').hidden = true;
   historyDialog.showModal();
 });
 byId('cancel-history').addEventListener('click', () => historyDialog.close());
 historyForm.addEventListener('submit', async event => {
   event.preventDefault();
+  const generation = scopeGeneration;
   const button = event.submitter;
   const fields = new FormData(historyForm);
   const file = byId('history-file').files[0];
   if (button) button.disabled = true;
   try {
     const text = file ? await file.text() : String(fields.get('history'));
+    if (generation !== scopeGeneration) return;
     const changes = progress.importAtlasHistory(parseAtlasHistory(text));
     updateDashboard();
     historyDialog.close();
     notice(changes ? 'Updated ' + quantity(changes, 'LeetCode history record') + '.' : 'This solve history is already up to date.');
   } catch (error) {
+    if (generation !== scopeGeneration) return;
     byId('history-error').textContent = error.message;
     byId('history-error').hidden = false;
   } finally {
-    if (button) button.disabled = false;
+    if (button && generation === scopeGeneration) button.disabled = false;
   }
 });
 
