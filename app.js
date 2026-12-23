@@ -5,6 +5,9 @@ const progress = new PracticeProgress(problems, concurrencyCards, { onChange: ()
 const problemMap = new Map(problems.map(problem => [problem.title, problem]));
 const concurrencyByTitle = new Map(concurrencyCards.map(card => [card.title, card]));
 const leetCodeCounts = new Intl.NumberFormat();
+const profileRefreshInterval = 60 * 60 * 1000;
+let profileRequest = null;
+let profileRefreshAttempt = null;
 const patternMap = new Map();
 
 for (const problem of problems) {
@@ -727,7 +730,7 @@ function exportProgress() {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  notice('Progress backup exported.');
+  backupStatus('Progress backup exported.');
 }
 
 async function importProgress(file) {
@@ -738,12 +741,19 @@ async function importProgress(file) {
     if (generation !== scopeGeneration) return;
     const changes = progress.importData(JSON.parse(text));
     renderMergedProgress(changes);
-    notice('Imported ' + quantity(changes.reviews, 'review') + ', ' + quantity(changes.attempts, 'attempt') +
+    backupStatus('Imported ' + quantity(changes.reviews, 'review') + ', ' + quantity(changes.attempts, 'attempt') +
       ', and ' + quantity(changes.history ?? 0, 'history record') + '.');
   } catch (error) {
     if (generation !== scopeGeneration) return;
-    notice(error instanceof SyntaxError ? 'Choose a valid Recall Lab JSON backup.' : error.message, true);
+    backupStatus(error instanceof SyntaxError ? 'Choose a valid Recall Lab JSON backup.' : error.message, true);
   }
+}
+
+function backupStatus(message, error = false) {
+  const status = byId('backup-status');
+  status.textContent = message;
+  status.hidden = !message;
+  status.toggleAttribute('data-error', error);
 }
 
 function renderMergedProgress(changes) {
@@ -754,6 +764,7 @@ function renderMergedProgress(changes) {
       byId('leetcode-username').value = progress.leetcodeProfile.username;
     }
     renderProfile();
+    updateProfileButton();
   }
   if (activePage === 'patterns') renderLibrary();
   if (activePage === 'sprint') renderSprint();
@@ -763,6 +774,7 @@ function renderMergedProgress(changes) {
 
 function renderProgressScope() {
   scopeGeneration++;
+  profileRequest = null;
   pendingAttempt = null;
   if (dialog.open) dialog.close();
   if (historyDialog.open) historyDialog.close();
@@ -772,8 +784,10 @@ function renderProgressScope() {
   byId('profile-summary').hidden = true;
   byId('profile-summary').replaceChildren();
   byId('analyze-profile').disabled = false;
-  byId('analyze-profile').textContent = 'Analyze profile';
-  profileStatus('Looks up public stats by username. No sign-in required.');
+  updateProfileButton();
+  profileStatus('Save your username to see your public stats here.');
+  backupStatus('');
+  if (cloudDialog.open) renderGuestTransfer();
   notice('');
 
   sprintViewDay = progress.sprint?.day ?? 1;
@@ -788,7 +802,6 @@ const cloudDialog = byId('cloud-dialog');
 const cloudStore = new RecallCloudStore(recallCloudConfig);
 const cloudButtons = {
   'cloud-sign-in': 'signIn',
-  'cloud-enable': 'connect',
   'cloud-sync-now': 'syncNow',
   'cloud-retry': 'initialize',
   'cloud-sign-out': 'signOut'
@@ -808,12 +821,11 @@ function renderCloudStatus({ state, message, account, connected }) {
 
   byId('cloud-sign-in').hidden = !cloudStore.configured || Boolean(account) ||
     !['signed-out', 'error'].includes(state);
-  byId('cloud-consent').hidden = state !== 'ready-to-link';
-  byId('cloud-enable').hidden = state !== 'ready-to-link';
   byId('cloud-sync-now').hidden = !connected;
   byId('cloud-sync-now').disabled = state === 'syncing';
   byId('cloud-retry').hidden = connected || state !== 'error';
   byId('cloud-sign-out').hidden = !account && state !== 'wrong-account';
+  if (state === 'synced') refreshSavedProfile();
 }
 
 cloudSync = new RecallProgressSync({
@@ -824,8 +836,29 @@ cloudSync = new RecallProgressSync({
   onScopeChange: renderProgressScope
 });
 
-byId('open-cloud-sync').addEventListener('click', () => cloudDialog.showModal());
+function renderGuestTransfer() {
+  byId('guest-transfer').hidden = progress.storageScope === null || !progress.guestBackup();
+}
+
+byId('open-cloud-sync').addEventListener('click', () => {
+  backupStatus('');
+  renderGuestTransfer();
+  cloudDialog.showModal();
+});
 byId('close-cloud-sync').addEventListener('click', () => cloudDialog.close());
+byId('add-guest-progress').addEventListener('click', () => {
+  if (progress.storageScope === null) return;
+  const backup = progress.guestBackup();
+  if (!backup) return;
+  if (progress.exportData().leetcodeProfile) delete backup.leetcodeProfile;
+  try {
+    renderMergedProgress(progress.importData(backup));
+    byId('guest-transfer').hidden = true;
+    backupStatus('Guest progress added to this account.');
+  } catch (error) {
+    backupStatus(error.message, true);
+  }
+});
 for (const [id, action] of Object.entries(cloudButtons)) {
   byId(id).addEventListener('click', async event => {
     const button = event.currentTarget;
@@ -839,13 +872,21 @@ for (const [id, action] of Object.entries(cloudButtons)) {
     }
   });
 }
-window.addEventListener('online', () => cloudSync.initialize());
+async function restoreCloudProgress() {
+  await cloudSync.initialize();
+  refreshSavedProfile();
+}
+
+window.addEventListener('online', restoreCloudProgress);
 window.addEventListener('storage', event => {
   if (cloudStore.configured && (event.key === cloudStore.sessionKey || event.key === null)) cloudSync.initialize();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') cloudSync.initialize();
+  if (document.visibilityState === 'visible') restoreCloudProgress();
 });
+window.setInterval(() => {
+  if (document.visibilityState === 'visible' && navigator.onLine !== false) cloudSync.syncNow();
+}, 60_000);
 
 function profileStatus(message, error = false) {
   const status = byId('profile-status');
@@ -884,33 +925,63 @@ function renderProfile() {
     summary.append(topics);
   }
   summary.hidden = false;
-  const updated = new Date(profile.analyzedAt).toLocaleDateString();
-  profileStatus('Public stats from ' + profile.source + ' · updated ' + updated + '.');
+  const updated = new Date(profile.analyzedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  profileStatus('Last updated ' + updated + '.');
 }
 
-byId('profile-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const username = byId('leetcode-username').value.trim();
+function updateProfileButton() {
+  if (profileRequest?.manual) return;
+  const username = byId('leetcode-username').value.trim().toLowerCase();
+  byId('analyze-profile').textContent = username === progress.leetcodeProfile?.username.toLowerCase()
+    ? 'Refresh stats' : 'Save profile';
+}
+
+async function loadProfile(username, { refreshing, manual = false } = {}) {
   const button = byId('analyze-profile');
-  if (button.disabled) return;
-  const generation = scopeGeneration;
-  button.disabled = true;
-  button.textContent = 'Analyzing…';
-  profileStatus('Looking up @' + username + '…');
+  const input = byId('leetcode-username');
+  const request = { manual };
+  profileRequest = request;
+  if (manual) {
+    button.disabled = true;
+    button.textContent = 'Loading…';
+    profileStatus('Looking up @' + username + '…');
+  }
   try {
     const profile = await lookupLeetCodeProfile(username);
-    if (generation !== scopeGeneration) return;
-    progress.saveLeetCodeProfile(profile);
-    byId('leetcode-username').value = profile.username;
+    if (profileRequest !== request) return;
+    progress.saveLeetCodeProfile(profile, { refreshing });
+    if (manual && input.value.trim() === username) input.value = progress.leetcodeProfile.username;
     renderProfile();
   } catch (error) {
-    if (generation === scopeGeneration) profileStatus(error.message, true);
+    if (profileRequest === request && manual) profileStatus(error.message, true);
   } finally {
-    if (generation === scopeGeneration) {
+    if (profileRequest === request) {
+      profileRequest = null;
       button.disabled = false;
-      button.textContent = 'Analyze profile';
+      updateProfileButton();
     }
   }
+}
+
+function refreshSavedProfile() {
+  const profile = progress.leetcodeProfile;
+  if (!profile || profileRequest || navigator.onLine === false || document.visibilityState !== 'visible') return;
+  const now = Date.now();
+  if (now - Date.parse(profile.analyzedAt) < profileRefreshInterval) return;
+  const key = JSON.stringify([scopeGeneration, profile.username.toLowerCase(), profile.selectedAt]);
+  if (profileRefreshAttempt?.key === key && now - profileRefreshAttempt.at < profileRefreshInterval) return;
+  profileRefreshAttempt = { key, at: now };
+  loadProfile(profile.username, { refreshing: profile });
+}
+
+byId('leetcode-username').addEventListener('input', updateProfileButton);
+byId('profile-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (profileRequest?.manual) return;
+  const username = byId('leetcode-username').value.trim();
+  const saved = progress.leetcodeProfile;
+  const refreshing = saved?.username.toLowerCase() === username.toLowerCase() ? saved : undefined;
+  loadProfile(username, { manual: true, refreshing });
 });
 
 const historyDialog = byId('history-dialog');
@@ -1062,7 +1133,8 @@ if (progress.leetcodeProfile) {
   byId('leetcode-username').value = progress.leetcodeProfile.username;
   renderProfile();
 }
+updateProfileButton();
 restorePracticeSession();
 renderCard();
 setPage();
-cloudSync.initialize();
+restoreCloudProgress();

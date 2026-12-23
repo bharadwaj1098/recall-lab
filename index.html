@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111d2b">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=automatic-sync-2">
   <script defer src="./catalog.js"></script>
   <script defer src="./concurrency.js"></script>
   <script defer src="./atlas-history.js"></script>
-  <script defer src="./progress.js?v=account-sync-1"></script>
+  <script defer src="./progress.js?v=automatic-sync-2"></script>
   <script defer src="./sprint.js"></script>
   <script defer src="./leetcode-profile.js"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
-  <script defer src="./cloud-sync.js?v=account-sync-1"></script>
-  <script defer src="./app.js?v=account-sync-1"></script>
+  <script defer src="./cloud-sync.js?v=automatic-sync-2"></script>
+  <script defer src="./app.js?v=automatic-sync-2"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -33,9 +33,6 @@
       <p id="storage-caption">Progress is saved in this browser.</p>
       <div class="backup-actions">
         <button id="open-cloud-sync" type="button">Sync</button>
-        <button id="export" type="button">Export</button>
-        <button id="import" type="button">Import</button>
-        <input id="progress-file" type="file" accept=".json,application/json" hidden>
       </div>
     </div>
   </aside>
@@ -74,10 +71,10 @@
           <div class="profile-form-fields">
             <input id="leetcode-username" name="username" placeholder="e.g. neetcode" autocomplete="off"
               autocapitalize="none" spellcheck="false" required maxlength="50" pattern="[A-Za-z0-9_\-]{1,50}">
-            <button class="button primary" id="analyze-profile" type="submit">Analyze profile</button>
+            <button class="button primary" id="analyze-profile" type="submit">Save profile</button>
           </div>
         </form>
-        <p class="muted profile-status" id="profile-status" role="status">Looks up public stats by username. No sign-in required.</p>
+        <p class="muted profile-status" id="profile-status" role="status">Save your username to see your public stats here.</p>
         <div id="profile-summary" hidden></div>
         <p class="muted profile-history-count" id="history-count" hidden></p>
       </article>
@@ -339,15 +336,27 @@
       <button class="button secondary" id="close-cloud-sync" type="button">Close</button>
     </header>
     <p class="cloud-status" id="cloud-status" role="status">Progress is saved in this browser.</p>
-    <p class="muted cloud-consent" id="cloud-account" hidden></p>
-    <p class="muted cloud-consent" id="cloud-consent" hidden>Sync backs up this account’s progress. To bring in unsigned progress, export it while signed out and import the backup after signing in.</p>
+    <p class="muted cloud-detail" id="cloud-account" hidden></p>
     <div class="cloud-actions">
       <button class="button primary" id="cloud-sign-in" type="button" hidden>Sign in with GitHub</button>
-      <button class="button primary" id="cloud-enable" type="button" hidden>Enable sync on this device</button>
       <button class="button primary" id="cloud-sync-now" type="button" hidden>Sync now</button>
       <button class="button secondary" id="cloud-retry" type="button" hidden>Retry connection</button>
       <button class="button secondary" id="cloud-sign-out" type="button" hidden>Sign out</button>
     </div>
+    <div id="guest-transfer" class="cloud-detail" hidden>
+      <p class="muted">This browser has progress saved while signed out.</p>
+      <button class="button secondary" id="add-guest-progress" type="button">Add guest progress to my account</button>
+    </div>
+    <details class="cloud-detail">
+      <summary>Backup and restore</summary>
+      <p class="muted">Use a backup to keep a separate copy or recover progress from another browser.</p>
+      <div class="cloud-actions">
+        <button class="button secondary" id="export" type="button">Export backup</button>
+        <button class="button secondary" id="import" type="button">Import backup</button>
+        <input id="progress-file" type="file" accept=".json,application/json" hidden>
+      </div>
+    </details>
+    <p class="cloud-status" id="backup-status" role="status" hidden></p>
   </dialog>
 
   <dialog id="history-dialog" aria-labelledby="history-title">

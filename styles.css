@@ -253,7 +253,9 @@ dialog::backdrop { background: #0b192b9e; }
 .dialog-header { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
 .cloud-status { margin-top: 14px; }
 .cloud-status[data-error] { color: #8b3022; }
-.cloud-consent { margin-top: 8px; font-size: 13px; }
+.cloud-detail { margin-top: 14px; font-size: 13px; }
+.cloud-detail p { margin-top: 6px; }
+.cloud-detail > button { margin-top: 8px; }
 .cloud-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cloud-actions:has(button:not([hidden])) { margin-top: 14px; }
 .dialog-problem { margin: 12px 0; font-weight: 650; }

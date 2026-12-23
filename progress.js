@@ -224,6 +224,13 @@ class PracticeProgress {
     };
   }
 
+  guestBackup() {
+    const state = this.#readGuestSaved();
+    if (!state || !(Object.keys(state.reviews).length || state.attempts.length || state.atlasHistory?.length ||
+        state.leetcodeProfile || state.sprint || state.recallEvents?.length)) return null;
+    return { format: PracticeProgress.#format, version: PracticeProgress.#version, ...state };
+  }
+
   importAtlasHistory(rows) {
     const history = this.#normalizeHistory(rows);
     if (!history.length) throw new Error('No titled problems were found in this history.');
@@ -233,10 +240,17 @@ class PracticeProgress {
     return changed;
   }
 
-  saveLeetCodeProfile(snapshot) {
+  saveLeetCodeProfile(snapshot, { refreshing } = {}) {
     const profile = PracticeProgress.#normalizeProfile(snapshot);
     if (!profile) throw new Error('The LeetCode profile did not include valid solve totals.');
     const state = this.#snapshot();
+    const current = state.leetcodeProfile;
+    if (refreshing && (current?.selectedAt !== refreshing.selectedAt ||
+        current?.username.toLowerCase() !== refreshing.username.toLowerCase() ||
+        profile.analyzedAt <= current.analyzedAt)) return null;
+    if (current?.username.toLowerCase() === profile.username.toLowerCase()) {
+      profile.selectedAt = current.selectedAt;
+    }
     state.leetcodeProfile = profile;
     this.#save(state);
     return profile;
@@ -325,8 +339,10 @@ class PracticeProgress {
   }
 
   #readSaved() {
-    if (this.#scope !== null) return this.#readStored(this.#activeStorageKey);
+    return this.#scope === null ? this.#readGuestSaved() : this.#readStored(this.#activeStorageKey);
+  }
 
+  #readGuestSaved() {
     let saved = null;
     for (const key of [PracticeProgress.#storageKey, 'recall-lab-progress-v4', 'recall-lab-progress-v3', PracticeProgress.#format]) {
       const record = this.#readStored(key);
@@ -471,7 +487,9 @@ class PracticeProgress {
       stats,
       skills,
       source: typeof value.source === 'string' ? value.source.slice(0, 100) : 'LeetCode',
-      analyzedAt: new Date(value.analyzedAt).toISOString()
+      analyzedAt: new Date(value.analyzedAt).toISOString(),
+      selectedAt: typeof value.selectedAt === 'string' && Number.isFinite(Date.parse(value.selectedAt))
+        ? new Date(value.selectedAt).toISOString() : new Date(value.analyzedAt).toISOString()
     };
   }
 
@@ -550,9 +568,13 @@ class PracticeProgress {
     }
     state.sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
     if (incoming.atlasHistory?.length) added.history = this.#mergeHistory(state, incoming.atlasHistory);
-    if (incoming.leetcodeProfile && (!state.leetcodeProfile ||
-        incoming.leetcodeProfile.analyzedAt > state.leetcodeProfile.analyzedAt)) {
-      state.leetcodeProfile = incoming.leetcodeProfile;
+    const profile = incoming.leetcodeProfile;
+    const currentProfile = state.leetcodeProfile;
+    if (profile && (!currentProfile || profile.selectedAt > currentProfile.selectedAt ||
+        (profile.selectedAt === currentProfile.selectedAt &&
+          (profile.analyzedAt > currentProfile.analyzedAt ||
+            (profile.analyzedAt === currentProfile.analyzedAt && profile.username > currentProfile.username))))) {
+      state.leetcodeProfile = profile;
       added.profile = 1;
     }
     return added;
