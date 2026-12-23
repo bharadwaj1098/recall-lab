@@ -1,0 +1,561 @@
+class PracticeProgress {
+  static #format = 'recall-lab-progress';
+  static #storageKey = 'recall-lab-progress-v4-tracks';
+  static #version = 4;
+  static #day = 86_400_000;
+  static #ratings = new Set(['again', 'hard', 'solid']);
+  static #ratingPriority = { again: 0, hard: 1, solid: 2 };
+  static #outcomes = new Set(['solo', 'hinted', 'stuck']);
+  static #starMapGroups = [
+    ['Foundations', [
+      'Hash map / set', 'Prefix and suffix', 'String encoding', 'Two pointers',
+      'Stack simulation', 'Fast / slow pointers', 'Matrix traversal', 'Math / geometry'
+    ]],
+    ['Core', [
+      'Sliding window', 'Binary search', 'Ordered lookup', 'Pointer rewiring',
+      'Linked list design', 'Tree DFS', 'Tree BFS', 'Interval merge', 'Sweep line', 'Expand around center'
+    ]],
+    ['Heap + graph', [
+      'Heap / priority queue', 'Streaming heap', 'Backtracking', 'Grid traversal',
+      'Graph traversal', 'Topological sort', 'Union find'
+    ]],
+    ['Advanced', [
+      'Monotonic deque', 'Monotonic stack', 'Trie', 'Shortest path',
+      '1-D dynamic programming', '2-D dynamic programming', 'Greedy choice', 'Bit tricks'
+    ]],
+    ['Expert', ['Bounded shortest path', 'Minimum spanning tree', 'Eulerian path', 'Interval DP']]
+  ];
+
+  constructor(problems, extraProblems = [], { onChange } = {}) {
+    this.problems = problems;
+    this.extraProblems = extraProblems;
+    this.onChange = onChange;
+    this.deckTitles = new Set(problems.map(problem => problem.title));
+    this.titles = new Set([...this.deckTitles, ...extraProblems.map(problem => problem.title)]);
+    this.atlasTitles = new Map();
+    for (const { title, url } of problems) {
+      this.atlasTitles.set(deckProblemKey(title), title);
+      if (url) this.atlasTitles.set(deckProblemKey(url), title);
+    }
+    const saved = this.#readSaved();
+    this.reviews = saved?.reviews ?? {};
+    this.attempts = saved?.attempts ?? [];
+    this.atlasHistory = saved?.atlasHistory ?? [];
+    this.leetcodeProfile = saved?.leetcodeProfile ?? null;
+    this.sprint = saved?.sprint ?? null;
+    this.recallEvents = saved?.recallEvents ?? [];
+  }
+
+  dueCards() {
+    const now = Date.now();
+    const due = problem => this.reviews[problem.title]?.due ?? Number.MAX_SAFE_INTEGER;
+    return this.problems
+      .filter(problem => !Object.hasOwn(this.reviews, problem.title) || due(problem) <= now)
+      .sort((left, right) => due(left) - due(right));
+  }
+
+  extraPractice(now = Date.now()) {
+    const states = new Map(this.extraProblems.map(problem => {
+      const review = this.reviews[problem.title] ?? null;
+      return [problem.title, { reviewed: review !== null, solved: false, latestAttempt: null, review }];
+    }));
+    for (const attempt of this.attempts) {
+      const state = states.get(attempt.title);
+      if (!state) continue;
+      if (attempt.outcome === 'solo') state.solved = true;
+      if (!state.latestAttempt || attempt.at >= state.latestAttempt.at) state.latestAttempt = attempt;
+    }
+
+    let reviewed = 0;
+    let solved = 0;
+    let due = 0;
+    const candidates = [];
+    for (const problem of this.extraProblems) {
+      const state = states.get(problem.title);
+      const { review } = state;
+      if (state.reviewed) reviewed++;
+      if (state.solved) solved++;
+
+      const dueNow = !review || review.due <= now;
+      const recentMiss = review?.rating === 'again' && now - review.updatedAt <= 2 * PracticeProgress.#day;
+      if (dueNow) due++;
+      if (!dueNow && !recentMiss) continue;
+
+      const priority = recentMiss ? 0 : review ? 1 : 2;
+      const reason = recentMiss ? 'Missed recently. Try explaining the approach again.'
+        : review ? 'Spaced review is due.' : 'New concurrency card.';
+      candidates.push({ problem, reason, priority, dueAt: review?.due ?? Infinity });
+    }
+
+    const review = candidates
+      .sort((a, b) => a.priority - b.priority || a.dueAt - b.dueAt)
+      .slice(0, 8).map(({ problem, reason }) => ({ problem, reason }));
+    return { reviewed, solved, due, review, drills: this.#extraDrills(states, now), states };
+  }
+
+  #extraDrills(states, now) {
+    const problems = this.extraProblems;
+    const limit = 6;
+    const trouble = [];
+    for (const problem of problems) {
+      const { latestAttempt, review } = states.get(problem.title);
+      if (latestAttempt && latestAttempt.outcome !== 'solo' && now - latestAttempt.at <= 14 * PracticeProgress.#day) {
+        trouble.push({ problem, priority: latestAttempt.outcome === 'stuck' ? 0 : 1, at: latestAttempt.at });
+      }
+      if (review && review.rating !== 'solid' && now - review.updatedAt <= 7 * PracticeProgress.#day) {
+        trouble.push({ problem, priority: review.rating === 'again' ? 2 : 3, at: review.updatedAt });
+      }
+    }
+    trouble.sort((a, b) => a.priority - b.priority || b.at - a.at);
+
+    const selected = new Set();
+    const focusPatterns = new Set();
+    const drills = [];
+    const add = (problem, reason) => {
+      selected.add(problem.title);
+      drills.push({ problem, reason });
+    };
+
+    for (const source of trouble) {
+      if (drills.length === 3) break;
+      if (focusPatterns.has(source.problem.pattern)) continue;
+      focusPatterns.add(source.problem.pattern);
+
+      const sibling = problems.find(problem => problem !== source.problem &&
+        problem.pattern === source.problem.pattern && !selected.has(problem.title) && !states.get(problem.title).latestAttempt);
+      if (sibling) add(sibling, 'Try a fresh drill using the same idea as ' + source.problem.title + '.');
+      else if (!selected.has(source.problem.title)) {
+        add(source.problem, source.priority < 2
+          ? 'Retry this drill from a blank Go file after getting stuck or needing help.'
+          : 'Apply the idea you struggled to recall by writing Go.');
+      }
+    }
+
+    const attemptOf = problem => states.get(problem.title).latestAttempt;
+    const rank = problem => !attemptOf(problem) ? 0 : attemptOf(problem).outcome === 'solo' ? 2 : 1;
+    const remaining = problems.filter(problem => !selected.has(problem.title))
+      .sort((a, b) => rank(a) - rank(b) || (attemptOf(a)?.at ?? 0) - (attemptOf(b)?.at ?? 0));
+    for (const problem of remaining) {
+      if (drills.length === limit) break;
+      const previous = attemptOf(problem);
+      add(problem, !previous ? 'Fresh Go practice.' : previous.outcome === 'solo'
+        ? 'Rebuild this earlier solve from a blank Go file.' : 'Try this drill again and check the rough spots.');
+    }
+    return drills;
+  }
+
+  rate(title, rating) {
+    if (!this.titles.has(title) || !PracticeProgress.#ratings.has(rating)) {
+      throw new Error('Choose a problem and a review rating.');
+    }
+
+    const state = this.#snapshot();
+    const previousDays = state.reviews[title]?.days ?? 0;
+    let days = 1;
+    if (rating === 'hard') days = Math.min(60, Math.max(3, Math.round(previousDays * 1.5)));
+    if (rating === 'solid') days = Math.min(60, Math.max(7, previousDays * 2));
+
+    const updatedAt = Math.max(Date.now(), (state.reviews[title]?.updatedAt ?? 0) + 1);
+    const review = {
+      due: updatedAt + days * PracticeProgress.#day,
+      days,
+      solid: rating === 'solid',
+      rating,
+      updatedAt
+    };
+
+    state.reviews[title] = review;
+    state.recallEvents.push(Object.freeze({ id: PracticeProgress.#eventId(), title, rating, at: updatedAt }));
+    this.#save(state);
+    return review;
+  }
+
+  setSprintDay(day) {
+    if (!Number.isInteger(day) || day < 1 || day > 7) {
+      throw new Error('Choose a sprint day from 1 to 7.');
+    }
+
+    const state = this.#snapshot();
+    if (state.sprint?.day !== day) {
+      const now = Date.now();
+      state.sprint = Object.freeze({
+        day,
+        startedAt: state.sprint?.startedAt ?? now,
+        updatedAt: Math.max(now, (state.sprint?.updatedAt ?? 0) + 1)
+      });
+    }
+    this.#save(state);
+    return state.sprint;
+  }
+
+  logAttempt(title, { outcome, minutes = null, explained = false }) {
+    const attempt = this.#normalizeAttempt({
+      id: PracticeProgress.#eventId(),
+      title,
+      outcome,
+      minutes,
+      explained,
+      at: Date.now()
+    });
+    if (!attempt) throw new Error('Choose an outcome and enter a whole number of minutes or leave it blank.');
+
+    const state = this.#snapshot();
+    state.attempts.push(attempt);
+    this.#save(state);
+    return attempt;
+  }
+
+  exportData() {
+    return {
+      format: PracticeProgress.#format,
+      version: PracticeProgress.#version,
+      exportedAt: new Date().toISOString(),
+      ...this.#snapshot()
+    };
+  }
+
+  importAtlasHistory(rows) {
+    const history = this.#normalizeHistory(rows);
+    if (!history.length) throw new Error('No titled problems were found in this history.');
+    const state = this.#snapshot();
+    const changed = this.#mergeHistory(state, history);
+    this.#save(state);
+    return changed;
+  }
+
+  saveLeetCodeProfile(snapshot) {
+    const profile = PracticeProgress.#normalizeProfile(snapshot);
+    if (!profile) throw new Error('The LeetCode profile did not include valid solve totals.');
+    const state = this.#snapshot();
+    state.leetcodeProfile = profile;
+    this.#save(state);
+    return profile;
+  }
+
+  importData(data, { notify = true } = {}) {
+    const incoming = this.#decode(data);
+    if (!incoming) throw new Error('Choose a Recall Lab progress backup.');
+
+    const state = this.#snapshot();
+    const changes = this.#merge(state, incoming);
+    this.#save(state, notify);
+    return changes;
+  }
+
+  metrics() {
+    const soloByTitle = new Map();
+    let attempts = 0;
+    for (const attempt of this.attempts) {
+      if (!this.deckTitles.has(attempt.title)) continue;
+      attempts++;
+      if (attempt.outcome !== 'solo') continue;
+      const evidence = soloByTitle.get(attempt.title) ?? {
+        earliest: attempt.at,
+        latest: attempt.at,
+        explainedMinutes: Infinity
+      };
+      evidence.earliest = Math.min(evidence.earliest, attempt.at);
+      evidence.latest = Math.max(evidence.latest, attempt.at);
+      if (attempt.explained && attempt.minutes !== null) {
+        evidence.explainedMinutes = Math.min(evidence.explainedMinutes, attempt.minutes);
+      }
+      soloByTitle.set(attempt.title, evidence);
+    }
+
+    const totals = { reviewed: 0, independent: 0, covered: 0, timed: 0, repeated: 0 };
+    const patterns = new Map();
+    const historicalKeys = new Set(this.atlasHistory.map(record => deckProblemKey(record.title)));
+    const historyMatches = new Set();
+    for (const { title, pattern, difficulty } of this.problems) {
+      const counts = patterns.get(pattern) ?? { name: pattern, total: 0, reviewed: 0, independent: 0, timed: 0, historical: 0 };
+      patterns.set(pattern, counts);
+      counts.total++;
+      const titleKey = deckProblemKey(title);
+      if (historicalKeys.has(titleKey)) {
+        counts.historical++;
+        historyMatches.add(titleKey);
+      }
+      if (Object.hasOwn(this.reviews, title)) {
+        counts.reviewed++;
+        totals.reviewed++;
+      }
+
+      const evidence = soloByTitle.get(title);
+      if (!evidence) continue;
+      counts.independent++;
+      totals.independent++;
+      if (evidence.explainedMinutes <= (difficulty === 'Hard' ? 45 : 35)) {
+        counts.timed++;
+        totals.timed++;
+      }
+      if (evidence.latest - evidence.earliest >= PracticeProgress.#day) totals.repeated++;
+    }
+
+    const counts = [...patterns.values()];
+    totals.covered = counts.filter(pattern => pattern.independent > 0).length;
+    const starMap = PracticeProgress.#starMapGroups.map(([name, groupPatterns]) => {
+      let total = 0;
+      let independent = 0;
+      let historical = 0;
+      for (const pattern of groupPatterns) {
+        const counts = patterns.get(pattern);
+        if (!counts) continue;
+        total += counts.total;
+        independent += counts.independent;
+        historical += counts.historical;
+      }
+      return { name, total, independent, historical };
+    });
+
+    return { ...totals, attempts, patterns: counts, starMap, historyMatches };
+  }
+
+  #readSaved() {
+    let saved = null;
+    for (const key of [PracticeProgress.#storageKey, 'recall-lab-progress-v4', 'recall-lab-progress-v3', PracticeProgress.#format]) {
+      const record = this.#readStored(key);
+      if (!record) continue;
+      if (saved) this.#merge(saved, record);
+      else saved = record;
+    }
+    if (saved) return saved;
+
+    try {
+      const legacy = JSON.parse(localStorage.getItem('recall-reviews'));
+      if (PracticeProgress.#isRecord(legacy)) {
+        return { reviews: this.#normalizeReviews(legacy), attempts: [] };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  #readStored(key) {
+    try {
+      return this.#decode(JSON.parse(localStorage.getItem(key)));
+    } catch {
+      return null;
+    }
+  }
+
+  #snapshot() {
+    const state = {
+      reviews: { ...this.reviews },
+      attempts: [...this.attempts],
+      atlasHistory: [...this.atlasHistory],
+      leetcodeProfile: this.leetcodeProfile,
+      sprint: this.sprint,
+      recallEvents: [...this.recallEvents]
+    };
+    const stored = this.#readSaved();
+    if (stored) this.#merge(state, stored);
+    return state;
+  }
+
+  #save(state, notify = true) {
+    try {
+      localStorage.setItem(PracticeProgress.#storageKey, JSON.stringify({
+        format: PracticeProgress.#format,
+        version: PracticeProgress.#version,
+        ...state
+      }));
+    } catch {
+      throw new Error('This browser could not save your progress. Check that site storage is available and try again.');
+    }
+
+    this.reviews = state.reviews;
+    this.attempts = state.attempts;
+    this.atlasHistory = state.atlasHistory;
+    this.leetcodeProfile = state.leetcodeProfile;
+    this.sprint = state.sprint;
+    this.recallEvents = state.recallEvents;
+    if (notify) this.onChange?.();
+  }
+
+  #decode(data) {
+    if (!PracticeProgress.#isRecord(data) || data.format !== PracticeProgress.#format ||
+        !PracticeProgress.#isRecord(data.reviews)) return null;
+
+    if (![1, 2, 3, PracticeProgress.#version].includes(data.version)) return null;
+    if (data.version !== 1 && !Array.isArray(data.attempts)) return null;
+
+    const state = {
+      reviews: this.#normalizeReviews(data.reviews),
+      attempts: [],
+      atlasHistory: [],
+      leetcodeProfile: null,
+      sprint: null,
+      recallEvents: []
+    };
+    this.#merge(state, {
+      reviews: {},
+      attempts: data.version === 1 ? [] : data.attempts.map(attempt => this.#normalizeAttempt(attempt)).filter(Boolean),
+      atlasHistory: this.#normalizeHistory(data.atlasHistory),
+      leetcodeProfile: PracticeProgress.#normalizeProfile(data.leetcodeProfile),
+      sprint: PracticeProgress.#normalizeSprint(data.sprint),
+      recallEvents: Array.isArray(data.recallEvents) ? data.recallEvents.map(event => this.#normalizeRecallEvent(event)).filter(Boolean) : []
+    });
+    return state;
+  }
+
+  #normalizeHistory(rows) {
+    if (!Array.isArray(rows)) return [];
+    return rows.map(row => normalizeAtlasHistoryRow(row)).filter(Boolean).map(row => ({
+      ...row,
+      title: this.atlasTitles.get(deckProblemKey(row.title)) ?? row.title
+    }));
+  }
+
+  #mergeHistory(state, incoming) {
+    const byTitle = new Map(state.atlasHistory.map(row => [deckProblemKey(row.title), row]));
+    const changed = new Set();
+    for (const row of incoming) {
+      const key = deckProblemKey(row.title);
+      const previous = byTitle.get(key);
+      const combined = previous ? {
+        ...previous,
+        difficulty: row.difficulty !== 'Unknown' && (previous.difficulty === 'Unknown' || row.solvedAt > previous.solvedAt)
+          ? row.difficulty : previous.difficulty,
+        topics: [...new Set([...previous.topics, ...row.topics])],
+        solvedAt: row.solvedAt > previous.solvedAt ? row.solvedAt : previous.solvedAt,
+        reviewedAt: row.reviewedAt > previous.reviewedAt ? row.reviewedAt : previous.reviewedAt,
+        attempts: Math.max(row.attempts, previous.attempts)
+      } : row;
+      if (!previous || JSON.stringify(previous) !== JSON.stringify(combined)) {
+        byTitle.set(key, combined);
+        changed.add(key);
+      }
+    }
+    state.atlasHistory = [...byTitle.values()];
+    return changed.size;
+  }
+
+  static #normalizeProfile(value) {
+    if (!PracticeProgress.#isRecord(value) || typeof value.username !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,50}$/.test(value.username) ||
+        typeof value.analyzedAt !== 'string' || !Number.isFinite(Date.parse(value.analyzedAt)) ||
+        !Array.isArray(value.stats)) return null;
+    const stats = value.stats.filter(item => item && ['All', 'Easy', 'Medium', 'Hard'].includes(item.difficulty) &&
+      Number.isSafeInteger(item.count) && item.count >= 0).map(({ difficulty, count }) => ({ difficulty, count }));
+    if (!stats.length) return null;
+    const skills = Array.isArray(value.skills) ? value.skills.filter(item => item && typeof item.tagName === 'string' &&
+      Number.isSafeInteger(item.problemsSolved) && item.problemsSolved >= 0).map(item => ({
+      tagName: item.tagName.slice(0, 100),
+      tagSlug: typeof item.tagSlug === 'string' ? item.tagSlug.slice(0, 100) : '',
+      problemsSolved: item.problemsSolved
+    })) : [];
+    return {
+      username: value.username,
+      ranking: Number.isSafeInteger(value.ranking) && value.ranking > 0 ? value.ranking : null,
+      stats,
+      skills,
+      source: typeof value.source === 'string' ? value.source.slice(0, 100) : 'LeetCode',
+      analyzedAt: new Date(value.analyzedAt).toISOString()
+    };
+  }
+
+  #normalizeReviews(reviews) {
+    const normalized = {};
+    for (const [title, review] of Object.entries(reviews)) {
+      if (!this.titles.has(title) || !PracticeProgress.#isRecord(review)) continue;
+      if (!PracticeProgress.#isTimestamp(review.due) || !Number.isInteger(review.days) || review.days < 1) continue;
+
+      const rating = PracticeProgress.#ratings.has(review.rating) ? review.rating : review.solid === true ? 'solid' : 'again';
+      const updatedAt = PracticeProgress.#isTimestamp(review.updatedAt) && review.updatedAt > 0
+        ? review.updatedAt
+        : Math.max(0, review.due - review.days * PracticeProgress.#day);
+      normalized[title] = { due: review.due, days: review.days, solid: rating === 'solid', rating, updatedAt };
+    }
+    return normalized;
+  }
+
+  #normalizeAttempt(attempt) {
+    if (!PracticeProgress.#isRecord(attempt)) return null;
+    const { id, title, outcome, minutes, explained, at } = attempt;
+    if (typeof id !== 'string' || id.length < 1 || id.length > 128 ||
+        !this.titles.has(title) || !PracticeProgress.#outcomes.has(outcome) ||
+        (minutes !== null && (!Number.isSafeInteger(minutes) || minutes < 1)) ||
+        typeof explained !== 'boolean' || !PracticeProgress.#isTimestamp(at)) return null;
+    return Object.freeze({ id, title, outcome, minutes, explained, at });
+  }
+
+  #normalizeRecallEvent(event) {
+    if (!PracticeProgress.#isRecord(event)) return null;
+    const { id, title, rating, at } = event;
+    if (typeof id !== 'string' || id.length < 1 || id.length > 128 || !this.titles.has(title) ||
+        !PracticeProgress.#ratings.has(rating) || !PracticeProgress.#isTimestamp(at)) return null;
+    return Object.freeze({ id, title, rating, at });
+  }
+
+  static #normalizeSprint(sprint) {
+    if (!PracticeProgress.#isRecord(sprint)) return null;
+    const { day, startedAt, updatedAt } = sprint;
+    if (!Number.isInteger(day) || day < 1 || day > 7 || !PracticeProgress.#isTimestamp(startedAt) ||
+        !PracticeProgress.#isTimestamp(updatedAt) || startedAt === 0 || startedAt > updatedAt) return null;
+    return Object.freeze({ day, startedAt, updatedAt });
+  }
+
+  static #mergeSprint(current, incoming) {
+    if (!current || !incoming) return incoming ?? current;
+    const startedAt = Math.min(current.startedAt, incoming.startedAt);
+    const latest = incoming.updatedAt > current.updatedAt ||
+      (incoming.updatedAt === current.updatedAt && incoming.day > current.day) ? incoming : current;
+    return startedAt === latest.startedAt ? latest : Object.freeze({ ...latest, startedAt });
+  }
+
+  #merge(state, incoming) {
+    const added = { reviews: 0, attempts: 0, history: 0, profile: 0, recallEvents: 0 };
+    for (const [title, review] of Object.entries(incoming.reviews)) {
+      const existing = state.reviews[title];
+      if (!existing || PracticeProgress.#compareReviews(review, existing) > 0) {
+        state.reviews[title] = review;
+        added.reviews++;
+      }
+    }
+
+    const ids = new Set(state.attempts.map(attempt => attempt.id));
+    for (const attempt of incoming.attempts) {
+      if (ids.has(attempt.id)) continue;
+      ids.add(attempt.id);
+      state.attempts.push(attempt);
+      added.attempts++;
+    }
+    const recallIds = new Set(state.recallEvents.map(event => event.id));
+    for (const event of incoming.recallEvents ?? []) {
+      if (recallIds.has(event.id)) continue;
+      recallIds.add(event.id);
+      state.recallEvents.push(event);
+      added.recallEvents++;
+    }
+    state.sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
+    if (incoming.atlasHistory?.length) added.history = this.#mergeHistory(state, incoming.atlasHistory);
+    if (incoming.leetcodeProfile && (!state.leetcodeProfile ||
+        incoming.leetcodeProfile.analyzedAt > state.leetcodeProfile.analyzedAt)) {
+      state.leetcodeProfile = incoming.leetcodeProfile;
+      added.profile = 1;
+    }
+    return added;
+  }
+
+  static #eventId() {
+    if (typeof globalThis.crypto.randomUUID === 'function') return globalThis.crypto.randomUUID();
+    return Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)), part =>
+      part.toString(16).padStart(8, '0')
+    ).join('');
+  }
+
+  static #compareReviews(left, right) {
+    return left.updatedAt - right.updatedAt || right.due - left.due ||
+      PracticeProgress.#ratingPriority[right.rating] - PracticeProgress.#ratingPriority[left.rating] ||
+      right.days - left.days;
+  }
+
+  static #isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  static #isTimestamp(value) {
+    return Number.isSafeInteger(value) && value >= 0 && value <= 8_640_000_000_000_000;
+  }
+}
