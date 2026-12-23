@@ -6,8 +6,11 @@ const problemMap = new Map(problems.map(problem => [problem.title, problem]));
 const concurrencyByTitle = new Map(concurrencyCards.map(card => [card.title, card]));
 const leetCodeCounts = new Intl.NumberFormat();
 const profileRefreshInterval = 60 * 60 * 1000;
+const solveCheckInterval = 5 * 60 * 1000;
+const solveReturnInterval = 60 * 1000;
 let profileRequest = null;
 let profileRefreshAttempt = null;
+let solveCheck = null;
 const patternMap = new Map();
 
 for (const problem of problems) {
@@ -118,17 +121,25 @@ function renderStarMap(groups) {
   const labels = axes.map(axis => {
     const { x, y } = point(axis, 125);
     const label = svgElement('g', {});
+    const value = svgElement('text', { class: 'star-value', x, y: y + 15 }, Math.round(axis.percentage) + '%');
+    if (hasHistory) {
+      value.append(svgElement('tspan', { class: 'star-history-value' }, ' · ' + Math.round(axis.historyPercentage) + '%'));
+    }
     label.append(
       svgElement('title', {}, axis.independent + ' of ' + axis.total + ' questions solved without hints' +
-        (hasHistory ? ' · ' + axis.historical + ' in Atlas history' : '')),
+        (hasHistory ? ' · ' + axis.historical + ' solved on LeetCode' : '')),
       svgElement('text', { class: 'star-label', x, y }, axis.name),
-      svgElement('text', { class: 'star-value', x, y: y + 15 }, Math.round(axis.percentage) + '%')
+      value
     );
     return label;
   });
   const dots = axes.filter(axis => axis.percentage > 0).map(axis => {
     const { x, y } = point(axis, axis.percentage);
     return svgElement('circle', { class: 'star-point', cx: x, cy: y, r: 4 });
+  });
+  const historyDots = axes.filter(axis => axis.historyPercentage > 0).map(axis => {
+    const { x, y } = point(axis, axis.historyPercentage);
+    return svgElement('circle', { class: 'star-history-point', cx: x, cy: y, r: 4 });
   });
 
   byId('star-map-plot').replaceChildren(
@@ -138,6 +149,7 @@ function renderStarMap(groups) {
     ...(hasHistory ? [polygon('star-history', axis => axis.historyPercentage)] : []),
     polygon('star-current', axis => axis.percentage),
     svgElement('circle', { class: 'star-point', cx: center.x, cy: center.y, r: 3 }),
+    ...historyDots,
     ...dots,
     ...labels
   );
@@ -145,7 +157,7 @@ function renderStarMap(groups) {
   byId('star-target').textContent = starMapTarget + '% practice benchmark';
   byId('star-map-description').textContent = axes.map(axis =>
     axis.name + ', ' + axis.independent + ' of ' + axis.total + ' questions solved without hints.' +
-    (hasHistory ? ' ' + axis.historical + ' in Atlas history.' : '')
+    (hasHistory ? ' ' + axis.historical + ' solved on LeetCode.' : '')
   ).join(' ') + ' The dashed line marks the ' + starMapTarget + ' percent practice benchmark.';
 }
 
@@ -159,20 +171,6 @@ function problemAction(problem, label, description, ariaLabel) {
   info.append(element('strong', problem.title), element('span', description));
   row.append(info, button);
   return row;
-}
-
-function matchDeckHistory() {
-  const catalog = new Map(problems.map(problem => [deckProblemKey(problem.title), problem]));
-  const matches = new Map();
-  for (const entry of progress.atlasHistory) {
-    const problem = catalog.get(deckProblemKey(entry.title));
-    if (!problem) continue;
-    const current = matches.get(problem.title);
-    if (!current || (Date.parse(entry.solvedAt) || 0) > (Date.parse(current.solvedAt) || 0)) {
-      matches.set(problem.title, entry);
-    }
-  }
-  return matches;
 }
 
 function renderRevisits() {
@@ -193,7 +191,8 @@ function renderRevisits() {
 
 function updateDashboard() {
   dashboardMetrics = progress.metrics();
-  deckHistory = matchDeckHistory();
+  const solveHistory = progress.solveHistory;
+  deckHistory = new Map(solveHistory.filter(entry => problemMap.has(entry.title)).map(entry => [entry.title, entry]));
   const metrics = dashboardMetrics;
   const score = Math.round(readinessMeasures.reduce((sum, measure) =>
     sum + Math.min(metrics[measure.key] / readinessTargets[measure.key], 1) * measure.weight, 0));
@@ -211,9 +210,10 @@ function updateDashboard() {
   renderStarMap(metrics.starMap);
   renderRevisits();
   const historyCount = byId('history-count');
-  historyCount.textContent = quantity(progress.atlasHistory.length, 'imported problem') + ' · ' +
+  historyCount.textContent = quantity(solveHistory.length, 'tracked LeetCode solve') + ' · ' +
     deckHistory.size + ' NeetCode 150 ' + (deckHistory.size === 1 ? 'match' : 'matches');
-  historyCount.hidden = progress.atlasHistory.length === 0;
+  historyCount.hidden = solveHistory.length === 0;
+  renderSolveCheck();
 
   byId('readiness-gates').replaceChildren(...readinessMeasures.map(({ key, label }) => {
     const target = readinessTargets[key];
@@ -286,7 +286,7 @@ function renderLibrary() {
       const problemRow = element('div', undefined, 'problem-row');
       const info = element('div');
       const status = solo.has(problem.title) ? ' · Solo solve logged'
-        : deckHistory.has(problem.title) ? ' · In Atlas history' : '';
+        : deckHistory.has(problem.title) ? ' · Solved on LeetCode' : '';
       info.append(element('strong', problem.title), element('span', problem.difficulty + status));
       const actions = element('div', undefined, 'problem-actions');
       const card = element('button', 'Flashcard', 'button secondary');
@@ -608,7 +608,7 @@ function updateAttemptStatus() {
   const latest = attempts.reduce((current, attempt) => !current || attempt.at >= current.at ? attempt : current, null);
   byId('attempt-status').textContent = latest
     ? attemptLabels[latest.outcome] + ' · ' + quantity(attempts.length, 'attempt')
-    : deckHistory.has(problem.title) ? 'In Atlas history · no Go attempt logged' : 'No Go attempts logged';
+    : deckHistory.has(problem.title) ? 'Solved on LeetCode · no Go attempt logged' : 'No Go attempts logged';
 }
 
 function renderCard(focus = false) {
@@ -775,6 +775,7 @@ function renderMergedProgress(changes) {
 function renderProgressScope() {
   scopeGeneration++;
   profileRequest = null;
+  solveCheck = null;
   pendingAttempt = null;
   if (dialog.open) dialog.close();
   if (historyDialog.open) historyDialog.close();
@@ -785,7 +786,7 @@ function renderProgressScope() {
   byId('profile-summary').replaceChildren();
   byId('analyze-profile').disabled = false;
   updateProfileButton();
-  profileStatus('Save your username to see your public stats here.');
+  profileStatus('');
   backupStatus('');
   if (cloudDialog.open) renderGuestTransfer();
   notice('');
@@ -825,7 +826,10 @@ function renderCloudStatus({ state, message, account, connected }) {
   byId('cloud-sync-now').disabled = state === 'syncing';
   byId('cloud-retry').hidden = connected || state !== 'error';
   byId('cloud-sign-out').hidden = !account && state !== 'wrong-account';
-  if (state === 'synced') refreshSavedProfile();
+  if (state === 'synced') {
+    refreshSavedProfile();
+    refreshLeetCodeSolves();
+  }
 }
 
 cloudSync = new RecallProgressSync({
@@ -872,21 +876,70 @@ for (const [id, action] of Object.entries(cloudButtons)) {
     }
   });
 }
-async function restoreCloudProgress() {
+async function restoreCloudProgress(minSolveAge) {
   await cloudSync.initialize();
   refreshSavedProfile();
+  refreshLeetCodeSolves(minSolveAge);
 }
 
-window.addEventListener('online', restoreCloudProgress);
+window.addEventListener('online', () => restoreCloudProgress(solveReturnInterval));
 window.addEventListener('storage', event => {
   if (cloudStore.configured && (event.key === cloudStore.sessionKey || event.key === null)) cloudSync.initialize();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') restoreCloudProgress();
+  if (document.visibilityState === 'visible') restoreCloudProgress(solveReturnInterval);
 });
 window.setInterval(() => {
-  if (document.visibilityState === 'visible' && navigator.onLine !== false) cloudSync.syncNow();
+  if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+    cloudSync.syncNow();
+    refreshLeetCodeSolves();
+  }
 }, 60_000);
+
+function solveCheckKey(profile) {
+  return profile ? [scopeGeneration, profile.username.toLowerCase(), profile.selectedAt].join('|') : '';
+}
+
+function renderSolveCheck() {
+  const status = byId('solve-sync-status');
+  const profile = progress.leetcodeProfile;
+  status.hidden = !profile;
+  if (!profile) return;
+  const check = solveCheck?.key === solveCheckKey(profile) ? solveCheck : null;
+  const messages = {
+    checking: 'Checking recent accepted solves…',
+    current: 'Recent accepted solves are up to date.',
+    empty: 'No recent public accepted submissions found.',
+    unavailable: 'LeetCode’s recent solves are unavailable. Recall Lab will retry automatically.'
+  };
+  status.textContent = messages[check?.state] ?? 'Recent accepted solves are checked automatically.';
+}
+
+async function refreshLeetCodeSolves(minAge = solveCheckInterval) {
+  const profile = progress.leetcodeProfile;
+  if (!profile || navigator.onLine === false || document.visibilityState !== 'visible') return;
+  const key = solveCheckKey(profile);
+  const now = Date.now();
+  if (solveCheck?.key === key) {
+    const delay = solveCheck.state === 'unavailable' ? solveCheckInterval : minAge;
+    if (solveCheck.state === 'checking' || now - solveCheck.at < delay) return;
+  }
+
+  const check = { key, at: now, state: 'checking' };
+  solveCheck = check;
+  renderSolveCheck();
+  try {
+    const rows = await lookupLeetCodeSolves(profile.username);
+    if (solveCheck !== check || solveCheckKey(progress.leetcodeProfile) !== key) return;
+    const changed = progress.saveLeetCodeSolves(profile, rows);
+    check.state = rows.length || progress.linkedLeetCodeSolves.length ? 'current' : 'empty';
+    if (changed) renderMergedProgress({ history: changed });
+  } catch {
+    check.state = 'unavailable';
+  } finally {
+    if (solveCheck === check) renderSolveCheck();
+  }
+}
 
 function profileStatus(message, error = false) {
   const status = byId('profile-status');
@@ -952,6 +1005,10 @@ async function loadProfile(username, { refreshing, manual = false } = {}) {
     progress.saveLeetCodeProfile(profile, { refreshing });
     if (manual && input.value.trim() === username) input.value = progress.leetcodeProfile.username;
     renderProfile();
+    if (manual) {
+      updateDashboard();
+      refreshLeetCodeSolves(solveReturnInterval);
+    }
   } catch (error) {
     if (profileRequest === request && manual) profileStatus(error.message, true);
   } finally {
@@ -1128,7 +1185,7 @@ document.addEventListener('keydown', event => {
 });
 
 window.addEventListener('hashchange', setPage);
-deckHistory = matchDeckHistory();
+updateDashboard();
 if (progress.leetcodeProfile) {
   byId('leetcode-username').value = progress.leetcodeProfile.username;
   renderProfile();

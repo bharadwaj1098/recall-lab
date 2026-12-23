@@ -1,5 +1,6 @@
 class PracticeProgress {
   #scope = null;
+  #leetcodeSolves;
   static #format = 'recall-lab-progress';
   static #storageKey = 'recall-lab-progress-v4-tracks';
   static #version = 4;
@@ -43,6 +44,15 @@ class PracticeProgress {
 
   get storageScope() {
     return this.#scope;
+  }
+
+  get linkedLeetCodeSolves() {
+    const profile = this.leetcodeProfile;
+    return profile ? this.#leetcodeSolves[profile.username.toLowerCase()] ?? [] : [];
+  }
+
+  get solveHistory() {
+    return this.#mergeHistory(this.atlasHistory, this.linkedLeetCodeSolves).rows;
   }
 
   useStorageScope(scope) {
@@ -216,11 +226,13 @@ class PracticeProgress {
   }
 
   exportData() {
+    const { leetcodeSolves, ...state } = this.#snapshot();
     return {
       format: PracticeProgress.#format,
       version: PracticeProgress.#version,
       exportedAt: new Date().toISOString(),
-      ...this.#snapshot()
+      ...state,
+      ...(Object.keys(leetcodeSolves).length ? { leetcodeSolves } : {})
     };
   }
 
@@ -235,9 +247,10 @@ class PracticeProgress {
     const history = this.#normalizeHistory(rows);
     if (!history.length) throw new Error('No titled problems were found in this history.');
     const state = this.#snapshot();
-    const changed = this.#mergeHistory(state, history);
+    const merged = this.#mergeHistory(state.atlasHistory, history);
+    state.atlasHistory = merged.rows;
     this.#save(state);
-    return changed;
+    return merged.changed;
   }
 
   saveLeetCodeProfile(snapshot, { refreshing } = {}) {
@@ -254,6 +267,18 @@ class PracticeProgress {
     state.leetcodeProfile = profile;
     this.#save(state);
     return profile;
+  }
+
+  saveLeetCodeSolves(profile, rows) {
+    const state = this.#snapshot();
+    const username = profile.username.toLowerCase();
+    const current = state.leetcodeProfile;
+    if (!current || current.username.toLowerCase() !== username || current.selectedAt !== profile.selectedAt) return null;
+
+    const history = this.#normalizeHistory(rows).filter(row => row.solvedAt);
+    const changed = this.#mergeLeetCodeHistory(state.leetcodeSolves, username, history);
+    if (changed) this.#save(state);
+    return changed;
   }
 
   importData(data, { notify = true } = {}) {
@@ -288,7 +313,7 @@ class PracticeProgress {
 
     const totals = { reviewed: 0, independent: 0, covered: 0, timed: 0, repeated: 0 };
     const patterns = new Map();
-    const historicalKeys = new Set(this.atlasHistory.map(record => deckProblemKey(record.title)));
+    const historicalKeys = new Set(this.solveHistory.map(record => deckProblemKey(record.title)));
     const historyMatches = new Set();
     for (const { title, pattern, difficulty } of this.problems) {
       const counts = patterns.get(pattern) ?? { name: pattern, total: 0, reviewed: 0, independent: 0, timed: 0, historical: 0 };
@@ -376,6 +401,7 @@ class PracticeProgress {
       reviews: { ...this.reviews },
       attempts: [...this.attempts],
       atlasHistory: [...this.atlasHistory],
+      leetcodeSolves: Object.assign(Object.create(null), this.#leetcodeSolves),
       leetcodeProfile: this.leetcodeProfile,
       sprint: this.sprint,
       recallEvents: [...this.recallEvents]
@@ -404,6 +430,7 @@ class PracticeProgress {
     this.reviews = state?.reviews ?? {};
     this.attempts = state?.attempts ?? [];
     this.atlasHistory = state?.atlasHistory ?? [];
+    this.#leetcodeSolves = state?.leetcodeSolves ?? Object.create(null);
     this.leetcodeProfile = state?.leetcodeProfile ?? null;
     this.sprint = state?.sprint ?? null;
     this.recallEvents = state?.recallEvents ?? [];
@@ -420,6 +447,7 @@ class PracticeProgress {
       reviews: this.#normalizeReviews(data.reviews),
       attempts: [],
       atlasHistory: [],
+      leetcodeSolves: Object.create(null),
       leetcodeProfile: null,
       sprint: null,
       recallEvents: []
@@ -432,19 +460,30 @@ class PracticeProgress {
       sprint: PracticeProgress.#normalizeSprint(data.sprint),
       recallEvents: Array.isArray(data.recallEvents) ? data.recallEvents.map(event => this.#normalizeRecallEvent(event)).filter(Boolean) : []
     });
+    if (PracticeProgress.#isRecord(data.leetcodeSolves)) {
+      for (const [username, rows] of Object.entries(data.leetcodeSolves)) {
+        if (!/^[a-zA-Z0-9_-]{1,50}$/.test(username)) continue;
+        const history = this.#normalizeHistory(rows).filter(row => row.solvedAt);
+        this.#mergeLeetCodeHistory(state.leetcodeSolves, username.toLowerCase(), history);
+      }
+    }
     return state;
   }
 
   #normalizeHistory(rows) {
     if (!Array.isArray(rows)) return [];
-    return rows.map(row => normalizeAtlasHistoryRow(row)).filter(Boolean).map(row => ({
-      ...row,
-      title: this.atlasTitles.get(deckProblemKey(row.title)) ?? row.title
-    }));
+    return rows.flatMap(input => {
+      const row = normalizeAtlasHistoryRow(input);
+      if (!row) return [];
+      const title = this.atlasTitles.get(deckProblemKey(input.titleSlug ?? input.slug)) ??
+        this.atlasTitles.get(deckProblemKey(row.title)) ?? row.title;
+      return [{ ...row, title }];
+    });
   }
 
-  #mergeHistory(state, incoming) {
-    const byTitle = new Map(state.atlasHistory.map(row => [deckProblemKey(row.title), row]));
+  #mergeHistory(current, incoming) {
+    if (!incoming.length) return { rows: current, changed: 0 };
+    const byTitle = new Map(current.map(row => [deckProblemKey(row.title), row]));
     const changed = new Set();
     for (const row of incoming) {
       const key = deckProblemKey(row.title);
@@ -463,8 +502,16 @@ class PracticeProgress {
         changed.add(key);
       }
     }
-    state.atlasHistory = [...byTitle.values()];
-    return changed.size;
+    return { rows: [...byTitle.values()], changed: changed.size };
+  }
+
+  #mergeLeetCodeHistory(solves, username, incoming) {
+    const merged = this.#mergeHistory(solves[username] ?? [], incoming);
+    if (merged.changed) {
+      solves[username] = merged.rows.sort((left, right) =>
+        left.title < right.title ? -1 : left.title > right.title ? 1 : 0);
+    }
+    return merged.changed;
   }
 
   static #normalizeProfile(value) {
@@ -567,7 +614,14 @@ class PracticeProgress {
       added.recallEvents++;
     }
     state.sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
-    if (incoming.atlasHistory?.length) added.history = this.#mergeHistory(state, incoming.atlasHistory);
+    if (incoming.atlasHistory?.length) {
+      const merged = this.#mergeHistory(state.atlasHistory, incoming.atlasHistory);
+      state.atlasHistory = merged.rows;
+      added.history = merged.changed;
+    }
+    for (const [username, rows] of Object.entries(incoming.leetcodeSolves ?? {})) {
+      added.history += this.#mergeLeetCodeHistory(state.leetcodeSolves, username, rows);
+    }
     const profile = incoming.leetcodeProfile;
     const currentProfile = state.leetcodeProfile;
     if (profile && (!currentProfile || profile.selectedAt > currentProfile.selectedAt ||

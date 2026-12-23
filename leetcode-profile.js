@@ -1,3 +1,4 @@
+const leetCodeApi = 'https://alfa-leetcode-api.onrender.com/';
 const leetCodeDifficulties = ['All', 'Easy', 'Medium', 'Hard'];
 const leetCodeUsernamePattern = /^[A-Za-z0-9_-]{1,50}$/;
 
@@ -81,7 +82,7 @@ async function fetchAlfaLeetCodeData(url, signal) {
 }
 
 async function lookupPublicLeetCodeProfile(username) {
-  const base = 'https://alfa-leetcode-api.onrender.com/' + encodeURIComponent(username);
+  const base = leetCodeApi + encodeURIComponent(username);
   const signal = AbortSignal.timeout(25_000);
   const [profile, skills] = await Promise.all([
     fetchAlfaLeetCodeData(base + '/profile', signal),
@@ -121,6 +122,30 @@ async function lookupLeetCodeProfile(value) {
   return lookupPublicLeetCodeProfile(username);
 }
 
+async function lookupLeetCodeSolves(value) {
+  const username = validateLeetCodeUsername(value);
+  const endpoint = leetCodeApi + encodeURIComponent(username) + '/acSubmission';
+  const { submission } = await fetchAlfaLeetCodeData(endpoint, AbortSignal.timeout(25_000));
+  if (!Array.isArray(submission)) {
+    throw leetCodeProfileError('UNAVAILABLE', 'LeetCode did not return recent accepted submissions. Try again later.');
+  }
+
+  const solves = [];
+  for (const row of submission) {
+    const title = typeof row?.title === 'string' ? row.title.trim() : '';
+    const titleSlug = typeof row?.titleSlug === 'string' ? row.titleSlug.trim() : '';
+    if (!title || title.length > 300 || !/^[a-z0-9_-]{1,300}$/i.test(titleSlug)) continue;
+    if (row.statusDisplay != null && String(row.statusDisplay).trim().toLowerCase() !== 'accepted') continue;
+    const seconds = leetCodeCount(row.timestamp);
+    if (!seconds) continue;
+    const solvedAt = new Date(seconds * 1_000);
+    if (Number.isFinite(solvedAt.getTime())) solves.push({ title, titleSlug, solvedAt: solvedAt.toISOString() });
+  }
+  return solves;
+}
+
 if (typeof module === 'object' && module.exports) {
-  module.exports = { validateLeetCodeUsername, normalizeLeetCodeProfile, lookupPublicLeetCodeProfile, leetCodeProfileError };
+  module.exports = {
+    validateLeetCodeUsername, normalizeLeetCodeProfile, lookupPublicLeetCodeProfile, lookupLeetCodeSolves, leetCodeProfileError
+  };
 }
