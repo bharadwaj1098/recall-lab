@@ -164,6 +164,18 @@ class PracticeProgress {
     return drills;
   }
 
+  reviewIntervals(title) {
+    return PracticeProgress.#intervals(this.reviews[title]?.days ?? 0);
+  }
+
+  static #intervals(previousDays) {
+    return {
+      again: 1,
+      hard: Math.min(60, Math.max(3, Math.round(previousDays * 1.5))),
+      solid: Math.min(60, Math.max(7, previousDays * 2))
+    };
+  }
+
   rate(title, rating) {
     if (!this.titles.has(title) || !PracticeProgress.#ratings.has(rating)) {
       throw new Error('Choose a problem and a review rating.');
@@ -171,9 +183,7 @@ class PracticeProgress {
 
     const state = this.#snapshot();
     const previousDays = state.reviews[title]?.days ?? 0;
-    let days = 1;
-    if (rating === 'hard') days = Math.min(60, Math.max(3, Math.round(previousDays * 1.5)));
-    if (rating === 'solid') days = Math.min(60, Math.max(7, previousDays * 2));
+    const days = PracticeProgress.#intervals(previousDays)[rating];
 
     const updatedAt = Math.max(Date.now(), (state.reviews[title]?.updatedAt ?? 0) + 1);
     const review = {

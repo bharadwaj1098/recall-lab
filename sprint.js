@@ -1,43 +1,36 @@
 const sprintDayPlan = [
   {
     title: 'Arrays, pointers, and windows',
-    topics: 'Arrays and hashing, two pointers, sliding window',
     patterns: ['Hash map / set', 'Prefix and suffix', 'String encoding', 'Two pointers', 'Sliding window', 'Monotonic deque'],
     anchors: ['two-sum', '3sum', 'longest-substring-without-repeating-characters', 'product-of-array-except-self', 'container-with-most-water']
   },
   {
     title: 'Stacks, search, and linked lists',
-    topics: 'Stacks, binary search, linked lists',
     patterns: ['Stack simulation', 'Monotonic stack', 'Binary search', 'Ordered lookup', 'Pointer rewiring', 'Fast / slow pointers', 'Linked list design'],
     anchors: ['daily-temperatures', 'koko-eating-bananas', 'reverse-linked-list', 'valid-parentheses', 'remove-nth-node-from-end-of-list']
   },
   {
     title: 'Trees, tries, and heaps',
-    topics: 'Trees, tries, heaps',
     patterns: ['Tree DFS', 'Tree BFS', 'Trie', 'Heap / priority queue', 'Streaming heap'],
     anchors: ['validate-binary-search-tree', 'binary-tree-level-order-traversal', 'kth-largest-element-in-an-array', 'implement-trie-prefix-tree', 'diameter-of-binary-tree']
   },
   {
     title: 'Backtracking and graph traversal',
-    topics: 'Backtracking, graphs',
     patterns: ['Backtracking', 'Grid traversal', 'Graph traversal', 'Topological sort', 'Union find'],
     anchors: ['subsets', 'number-of-islands', 'course-schedule', 'combination-sum', 'graph-valid-tree']
   },
   {
     title: 'Advanced graphs, greedy, and intervals',
-    topics: 'Advanced graphs, greedy, intervals',
     patterns: ['Shortest path', 'Bounded shortest path', 'Minimum spanning tree', 'Eulerian path', 'Greedy choice', 'Interval merge', 'Sweep line'],
     anchors: ['network-delay-time', 'merge-intervals', 'jump-game', 'non-overlapping-intervals', 'gas-station']
   },
   {
     title: 'Dynamic programming',
-    topics: '1-D dynamic programming, 2-D dynamic programming',
     patterns: ['1-D dynamic programming', '2-D dynamic programming', 'Expand around center', 'Interval DP'],
     anchors: ['coin-change', 'longest-common-subsequence', 'house-robber', 'longest-palindromic-substring', 'unique-paths']
   },
   {
     title: 'Math, bits, and a mixed mock',
-    topics: 'Math and geometry, bit manipulation, 70-minute mock',
     patterns: ['Matrix traversal', 'Math / geometry', 'Bit tricks'],
     anchors: ['spiral-matrix', 'rotate-image', 'counting-bits', 'sum-of-two-integers', 'powx-n']
   }
@@ -53,13 +46,13 @@ const sprintDayOverrides = {
 };
 
 const sprintProblemsBySlug = new Map(problems.map(problem => [problem.url.split('/').at(-2), problem]));
-const sprintDays = sprintDayPlan.map(({ title, topics, patterns, anchors }, index) => {
+const sprintDays = sprintDayPlan.map(({ title, patterns, anchors }, index) => {
   const number = index + 1;
   const cards = [...sprintProblemsBySlug].filter(([slug, problem]) => {
     const moved = sprintDayOverrides[slug];
     return moved ? moved === number : patterns.includes(problem.pattern);
   }).map(([, problem]) => problem);
-  return { number, title, topics, cards, anchors: anchors.map(slug => sprintProblemsBySlug.get(slug)) };
+  return { number, title, cards, anchors: anchors.map(slug => sprintProblemsBySlug.get(slug)) };
 });
 
 const sprintDayByTitle = new Map(sprintDays.flatMap(day => day.cards.map(problem => [problem.title, day.number])));

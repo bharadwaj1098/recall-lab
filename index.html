@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111d2b">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=account-restore-5">
-  <script defer src="./catalog.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=practice-design-7">
+  <script defer src="./catalog.js?v=practice-design-7"></script>
+  <script defer src="./flashcards.js?v=practice-design-7"></script>
   <script defer src="./concurrency.js"></script>
   <script defer src="./atlas-history.js"></script>
-  <script defer src="./progress.js?v=account-restore-5"></script>
-  <script defer src="./sprint.js"></script>
+  <script defer src="./progress.js?v=practice-design-7"></script>
+  <script defer src="./sprint.js?v=practice-design-7"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-solves-3"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
   <script defer src="./cloud-sync.js?v=account-restore-5"></script>
-  <script defer src="./app.js?v=sidebar-sign-in-6"></script>
+  <script defer src="./app.js?v=practice-design-7"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -45,47 +46,22 @@
 
     <section id="overview" class="page" aria-labelledby="overview-title">
       <header class="hero">
-        <div>
+        <div class="hero-heading">
           <p class="kicker">NeetCode 150 in Go</p>
-          <h1 id="overview-title" tabindex="-1">Know what to practice next.</h1>
-          <p class="hero-copy">See your LeetCode history, revise patterns with Go flashcards, and track your coding interview readiness.</p>
-          <div class="hero-actions">
-            <a class="button primary" href="#sprint">Open 7-day plan <span aria-hidden="true">→</span></a>
-            <button class="button hero-secondary" data-action="review-due" type="button">Start flashcard review</button>
-          </div>
+          <h1 id="overview-title" tabindex="-1">Today’s practice</h1>
         </div>
         <dl class="hero-stats">
-          <div><dt>Questions</dt><dd id="question-count">150</dd></div>
-          <div><dt>Patterns</dt><dd id="pattern-count">—</dd></div>
           <div><dt>Reviews due</dt><dd id="due-count">—</dd></div>
+          <div><dt>New cards</dt><dd id="new-count">—</dd></div>
         </dl>
-      </header>
-
-      <article class="panel profile-panel" aria-labelledby="profile-title">
-        <div class="profile-header">
-          <div>
-            <h2 id="profile-title">LeetCode profile</h2>
-            <p class="muted">Save your username once to sync recent accepted solves to your star map.</p>
+        <div class="hero-practice">
+          <p class="hero-copy" id="today-queue"></p>
+          <div class="hero-actions">
+            <button class="button primary" data-action="today-practice" id="today-start" type="button">Start today’s practice</button>
+            <a class="button hero-secondary" href="#sprint">Open 7-day plan <span aria-hidden="true">→</span></a>
           </div>
         </div>
-        <form id="profile-form" class="profile-form">
-          <label class="field" for="leetcode-username">LeetCode username</label>
-          <div class="profile-form-fields">
-            <input id="leetcode-username" name="username" placeholder="e.g. neetcode" autocomplete="off"
-              autocapitalize="none" spellcheck="false" required maxlength="50" pattern="[A-Za-z0-9_\-]{1,50}">
-            <button class="button primary" id="analyze-profile" type="submit">Save profile</button>
-          </div>
-        </form>
-        <p class="muted profile-status" id="profile-status" role="status"></p>
-        <div id="profile-summary" hidden></div>
-        <p class="muted profile-status" id="solve-sync-status" role="status" hidden></p>
-        <p class="muted profile-history-count" id="history-count" hidden></p>
-        <details class="profile-topics">
-          <summary>Older solve history</summary>
-          <p class="muted">LeetCode’s public feed shows up to 20 recent accepted submissions.</p>
-          <button class="button secondary" id="open-history" type="button">Import older solves</button>
-        </details>
-      </article>
+      </header>
 
       <div class="dashboard">
         <article class="panel readiness" aria-labelledby="readiness-title">
@@ -122,15 +98,11 @@
               <span id="star-history-key" hidden><i class="star-key history" aria-hidden="true"></i>LeetCode solves</span>
               <span><i class="star-key target" aria-hidden="true"></i><span id="star-target"></span></span>
             </div>
+            <div class="star-drills" id="star-drills" hidden>
+              <h3>Patterns to drill</h3>
+              <div id="star-drill-list"></div>
+            </div>
           </div>
-        </article>
-
-        <article class="panel next-panel" aria-labelledby="next-title">
-          <p class="kicker">Recommended practice</p>
-          <h2 id="next-title">Your next problems</h2>
-          <p class="muted" id="recommendation-copy">Start with patterns where you have the fewest independent solves.</p>
-          <div id="recommendations"></div>
-          <a class="text-link" href="#patterns">Explore all patterns <span aria-hidden="true">→</span></a>
         </article>
 
         <article class="panel revisit-panel" id="revisit-panel" aria-labelledby="revisit-title" hidden>
@@ -139,85 +111,114 @@
           <div id="revisit-list"></div>
         </article>
       </div>
+
+      <article class="panel profile-panel" aria-labelledby="profile-title">
+        <div class="profile-header">
+          <div>
+            <h2 id="profile-title">LeetCode profile</h2>
+            <p class="muted">Save your username once to sync recent accepted solves to your star map.</p>
+          </div>
+        </div>
+        <form id="profile-form" class="profile-form">
+          <label class="field" for="leetcode-username">LeetCode username</label>
+          <div class="profile-form-fields">
+            <input id="leetcode-username" name="username" placeholder="e.g. neetcode" autocomplete="off"
+              autocapitalize="none" spellcheck="false" required maxlength="50" pattern="[A-Za-z0-9_\-]{1,50}">
+            <button class="button primary" id="analyze-profile" type="submit">Save profile</button>
+          </div>
+        </form>
+        <p class="muted profile-status" id="profile-status" role="status"></p>
+        <div id="profile-summary" hidden></div>
+        <p class="muted profile-status" id="solve-sync-status" role="status" hidden></p>
+        <p class="muted profile-history-count" id="history-count" hidden></p>
+        <details class="profile-topics">
+          <summary>Older solve history</summary>
+          <p class="muted">LeetCode’s public feed shows up to 20 recent accepted submissions.</p>
+          <button class="button secondary" id="open-history" type="button">Import older solves</button>
+        </details>
+      </article>
     </section>
 
     <section id="sprint" class="page" aria-labelledby="sprint-title" hidden>
-      <header class="page-heading">
-        <p class="kicker">NeetCode 150 in Go</p>
+      <header class="page-heading sprint-heading">
         <h1 id="sprint-title" tabindex="-1">7-day practice plan</h1>
-        <p class="muted">Learn each pattern, code the anchor problems, and drill what trips you up.</p>
       </header>
 
-      <div class="panel sprint-progress">
-        <div>
-          <h2 id="sprint-progress-title">Plan progress</h2>
-          <p class="muted" id="sprint-progress-caption">A card counts when you rate its recall or log a Go attempt during this plan.</p>
-        </div>
-        <div class="sprint-tally">
-          <strong id="sprint-total">0 / 150 covered</strong>
-          <progress id="sprint-total-bar" value="0" max="150" aria-label="Questions covered in the seven-day plan"></progress>
-        </div>
-      </div>
-
-      <div id="sprint-days" class="sprint-days" role="group" aria-label="Choose a day"></div>
       <header class="sprint-day-header" aria-labelledby="sprint-day-title">
         <div>
           <p class="kicker" id="sprint-day-number"></p>
-          <h2 id="sprint-day-title"></h2>
-          <p id="sprint-day-topics"></p>
+          <h2 id="sprint-day-title" tabindex="-1"></h2>
           <p class="sprint-day-count" id="sprint-day-count"></p>
         </div>
-        <button class="button primary" type="button" id="start-sprint">Start this plan <span aria-hidden="true">→</span></button>
+        <button class="button primary" type="button" id="start-sprint" hidden></button>
       </header>
 
-      <div class="sprint-work">
-        <article class="panel sprint-task">
-          <h3>Adaptive recall</h3>
-          <p class="muted" id="sprint-focus"></p>
-          <div class="sprint-task-actions">
-            <button class="button primary" type="button" data-sprint-run="review">Start adaptive review</button>
-            <span class="muted" id="sprint-review-count"></span>
+      <div class="sprint-layout">
+        <article class="panel sprint-checklist" aria-labelledby="sprint-steps-title">
+          <h3 id="sprint-steps-title">Practice steps</h3>
+          <ol class="sprint-steps" role="list">
+            <li>
+              <div class="sprint-step-copy">
+                <h4>Review flashcards</h4>
+                <p class="muted" id="sprint-review-count"></p>
+              </div>
+              <button class="button secondary" type="button" data-sprint-run="review">Start review</button>
+            </li>
+            <li>
+              <div class="sprint-step-copy">
+                <h4>Code anchor problems</h4>
+                <p class="muted" id="sprint-anchor-count"></p>
+                <details class="sprint-anchor-details">
+                  <summary>See anchor problems</summary>
+                  <ul class="sprint-problem-list" id="sprint-anchors"></ul>
+                </details>
+              </div>
+              <button class="button secondary" type="button" data-sprint-run="anchors">Code in Go</button>
+            </li>
+            <li>
+              <div class="sprint-step-copy">
+                <h4>Finish question coverage</h4>
+                <p class="muted" id="sprint-coverage-count"></p>
+              </div>
+              <button class="button secondary" type="button" data-sprint-run="coverage">Cover questions</button>
+            </li>
+            <li id="sprint-mock" hidden>
+              <div class="sprint-step-copy">
+                <h4>70-minute mixed mock</h4>
+                <p class="muted" id="sprint-mock-count"></p>
+              </div>
+              <button class="button secondary" type="button" data-sprint-run="mock">Start mock</button>
+            </li>
+          </ol>
+        </article>
+
+        <div class="sprint-plan-sidebar">
+          <div class="panel sprint-progress">
+            <h3>Plan progress</h3>
+            <div class="sprint-tally">
+              <strong id="sprint-total">0 / 150 covered</strong>
+              <progress id="sprint-total-bar" value="0" max="150" aria-label="Questions covered in the seven-day plan"></progress>
+            </div>
+            <details class="sprint-details">
+              <summary>Choose another day</summary>
+              <div id="sprint-days" class="sprint-days" role="group" aria-label="Choose a day"></div>
+            </details>
           </div>
-        </article>
-        <article class="panel sprint-task">
-          <h3>Cover today’s questions</h3>
-          <p class="muted">Trace a tiny example and rate your recall, or log a Go attempt for the question.</p>
-          <div class="sprint-task-actions">
-            <button class="button secondary" type="button" data-sprint-run="coverage">Continue coverage</button>
-            <span class="muted" id="sprint-coverage-count"></span>
-          </div>
-        </article>
-        <article class="panel sprint-task">
-          <h3>Go anchor problems</h3>
-          <p class="muted">Try each in Go first. Log what happened so your next drills can target it.</p>
-          <div class="sprint-task-actions">
-            <button class="button secondary" type="button" data-sprint-run="anchors">Practice anchors in Go</button>
-            <span class="muted" id="sprint-anchor-count"></span>
-          </div>
-          <ul class="sprint-problem-list" id="sprint-anchors"></ul>
-        </article>
-        <article class="panel sprint-task sprint-extra">
-          <h3>Extra Go drills</h3>
-          <p class="muted">Take another set whenever you have time. Your logged attempts change what comes next.</p>
-          <div class="sprint-task-actions">
-            <button class="button primary" type="button" data-sprint-run="drills">Start a drill set</button>
-            <span class="muted" id="sprint-drill-count"></span>
-          </div>
-          <ul class="sprint-problem-list" id="sprint-drills"></ul>
-        </article>
-        <article class="panel sprint-task">
-          <h3>Go concurrency</h3>
-          <p class="muted">Add a 20–30 minute concurrency block after your Go anchors.</p>
-          <a class="button secondary" href="#concurrency">Open concurrency practice →</a>
-        </article>
-        <article class="panel sprint-task" id="sprint-mock" hidden>
-          <h3>70-minute mixed mock</h3>
-          <p class="muted">Two unseen Medium problems from different patterns. Budget 35 minutes each, check an edge case, and explain your time and space complexity.</p>
-          <div class="sprint-task-actions">
-            <button class="button secondary" type="button" data-sprint-run="mock">Start timed mock</button>
-            <span class="muted" id="sprint-mock-count"></span>
-          </div>
-        </article>
+
+          <details class="panel sprint-options">
+            <summary>More practice</summary>
+            <p class="muted" id="sprint-focus"></p>
+            <div class="sprint-task-actions">
+              <button class="button secondary" type="button" data-sprint-run="drills">Start Go drills</button>
+              <span class="muted" id="sprint-drill-count"></span>
+            </div>
+            <details class="sprint-details">
+              <summary>See drill problems</summary>
+              <ul class="sprint-problem-list" id="sprint-drills"></ul>
+            </details>
+            <a class="text-link" href="#concurrency">Practice Go concurrency →</a>
+          </details>
+        </div>
       </div>
     </section>
 
@@ -302,6 +303,11 @@
           <header class="card-meta"><span id="card-counter"></span><span class="difficulty" id="card-difficulty"></span></header>
           <h2 id="card-title" tabindex="-1"></h2>
           <p id="front-copy">What approach would you use? Say what you'd track or update before you reveal the pattern.</p>
+          <div class="card-sample" id="card-sample" hidden>
+            <span>Try this input</span>
+            <code id="card-sample-input"></code>
+          </div>
+          <p id="card-task-note" hidden></p>
           <p id="sprint-card-reason" class="sprint-card-reason" hidden></p>
           <div id="concurrency-checks" class="concurrency-checks" hidden>
             <h3>What to check</h3>
@@ -312,28 +318,30 @@
             <a class="text-link" id="concurrency-editor" href="https://go.dev/play/" target="_blank" rel="noopener noreferrer" hidden>Open Go Playground ↗</a>
             <button class="button secondary" id="log" type="button">Log Go attempt</button>
           </div>
-          <button class="button primary" id="reveal" type="button" aria-expanded="false" aria-controls="answer">Reveal pattern</button>
+          <div class="card-answer-actions">
+            <button class="button secondary" id="card-hint" type="button" aria-expanded="false" aria-controls="hint-text" hidden>Show hint</button>
+            <button class="button primary" id="reveal" type="button" aria-expanded="false" aria-controls="answer">Reveal answer</button>
+          </div>
+          <p id="hint-text" class="card-hint-text" hidden></p>
           <div id="answer" hidden>
             <h3 id="answer-pattern"></h3>
             <dl class="answer-guide">
-              <div><dt>When to use it</dt><dd id="answer-clue"></dd></div>
-              <div><dt>What to do</dt><dd id="answer-idea"></dd></div>
-              <div><dt>Worked example for this pattern</dt><dd id="answer-example"></dd></div>
+              <div><dt>Clue to notice</dt><dd id="answer-clue"></dd></div>
+              <div><dt id="answer-example-label">Walk through the input</dt><dd id="answer-example"></dd></div>
             </dl>
-            <details id="go-details"><summary>Go building block</summary><pre><code id="answer-go"></code></pre></details>
+            <details id="go-details"><summary>Go building block</summary><p id="answer-idea" class="muted"></p><pre><code id="answer-go"></code></pre></details>
             <a class="text-link" id="concurrency-reference" target="_blank" rel="noopener noreferrer" hidden></a>
-            <div class="ratings">
-              <p>How well did you recall the approach?</p>
-              <button class="button secondary" data-rating="again" type="button">Missed it</button>
-              <button class="button secondary" data-rating="hard" type="button">Needed a hint</button>
-              <button class="button primary" data-rating="solid" type="button">Recalled it</button>
-            </div>
           </div>
         </article>
         <div class="study-nav">
           <button class="button secondary" id="previous" type="button">← Previous</button>
           <span id="attempt-status" class="muted"></span>
           <button class="button secondary" id="next" type="button">Next →</button>
+        </div>
+        <div class="ratings" id="review-ratings" role="group" aria-label="How well did you recall the approach?" hidden>
+          <button class="button secondary" data-rating="again" type="button">Missed it <small></small></button>
+          <button class="button secondary" data-rating="hard" type="button">Needed a hint <small></small></button>
+          <button class="button primary" data-rating="solid" type="button">Recalled it <small></small></button>
         </div>
       </div>
       <div id="empty-study" class="panel empty-study" hidden>

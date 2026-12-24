@@ -189,6 +189,68 @@ function renderRevisits() {
   }));
 }
 
+function canResumeToday() {
+  return session.mode === 'due' && !session.pattern && session.cards.length > 0;
+}
+
+function renderTodayPractice() {
+  const { due, newCards, cards } = reviewPlan();
+  byId('due-count').textContent = due.length;
+  byId('new-count').textContent = newCards.length;
+  const resume = canResumeToday();
+  const start = byId('today-start');
+  start.disabled = !resume && !cards.length;
+  start.textContent = resume ? 'Resume today’s practice' : 'Start today’s practice';
+  const reviewCount = Math.min(due.length, cards.length);
+  const counts = [
+    reviewCount && quantity(reviewCount, 'due review'),
+    cards.length > reviewCount && quantity(cards.length - reviewCount, 'new card')
+  ].filter(Boolean);
+  byId('today-queue').textContent = resume ? quantity(session.cards.length, 'card') + ' left in this set.'
+    : counts.length ? 'Next set · ' + counts.join(' and ') : 'You’re caught up for today.';
+}
+
+function renderStarDrills(metrics) {
+  const { recallGaps, codingGaps } = sprintEvidence(progress, Date.now());
+  const recent = [
+    ...recallGaps.map(gap => ({ ...gap, reason: 'Recall was difficult on ' + gap.problem.title + '.' })),
+    ...codingGaps.map(gap => ({ ...gap, reason: 'Needed practice coding ' + gap.problem.title + '.' }))
+  ].sort((a, b) => b.weight - a.weight || b.at - a.at);
+  const solo = new Set(progress.attempts.filter(attempt => attempt.outcome === 'solo').map(attempt => attempt.title));
+  const suggestions = metrics.patterns.filter(pattern => pattern.independent < pattern.total)
+    .map(pattern => {
+      const problem = patternMap.get(pattern.name).filter(card => !solo.has(card.title))
+        .sort((a, b) => Number(deckHistory.has(a.title)) - Number(deckHistory.has(b.title)) ||
+          difficultyRank[a.difficulty] - difficultyRank[b.difficulty])[0];
+      return {
+        pattern: pattern.name,
+        problem,
+        coverage: pattern.independent / pattern.total,
+        reason: pattern.independent + ' of ' + pattern.total + ' solved independently.'
+      };
+    })
+    .sort((a, b) => a.coverage - b.coverage ||
+      difficultyRank[a.problem.difficulty] - difficultyRank[b.problem.difficulty]);
+  const selected = new Map();
+  for (const suggestion of [...recent, ...suggestions]) {
+    if (!selected.has(suggestion.pattern)) selected.set(suggestion.pattern, suggestion);
+    if (selected.size === 3) break;
+  }
+  byId('star-drills').hidden = !selected.size;
+  byId('star-drill-list').replaceChildren(...[...selected.values()].map(({ pattern, problem, reason }) => {
+    const row = element('div', undefined, 'star-drill');
+    const label = element('div');
+    label.append(element('strong', pattern), element('p', reason));
+    const button = element('button', 'Drill', 'button secondary');
+    button.type = 'button';
+    button.dataset.drillPattern = pattern;
+    button.dataset.startProblem = problem.title;
+    button.setAttribute('aria-label', 'Drill ' + pattern);
+    row.append(label, button);
+    return row;
+  }));
+}
+
 function updateDashboard() {
   dashboardMetrics = progress.metrics();
   const solveHistory = progress.solveHistory;
@@ -197,9 +259,7 @@ function updateDashboard() {
   const score = Math.round(readinessMeasures.reduce((sum, measure) =>
     sum + Math.min(metrics[measure.key] / readinessTargets[measure.key], 1) * measure.weight, 0));
 
-  byId('question-count').textContent = problems.length;
-  byId('pattern-count').textContent = patternMap.size;
-  byId('due-count').textContent = progress.dueCards().length;
+  renderTodayPractice();
   byId('score').textContent = score;
   byId('score-ring').style.setProperty('--score', score + '%');
   byId('score-title').textContent = metrics.attempts === 0 ? 'Establish your baseline'
@@ -208,6 +268,7 @@ function updateDashboard() {
     ? 'Log a Go attempt after working through a problem on LeetCode.'
     : quantity(metrics.independent, 'solo solve') + ' · ' + quantity(metrics.reviewed, 'card') + ' reviewed';
   renderStarMap(metrics.starMap);
+  renderStarDrills(metrics);
   renderRevisits();
   const historyCount = byId('history-count');
   historyCount.textContent = quantity(solveHistory.length, 'tracked LeetCode solve') + ' · ' +
@@ -223,25 +284,6 @@ function updateDashboard() {
     row.append(heading, progressBar('meter', label, metrics[key], target));
     return row;
   }));
-
-  const solo = new Set(progress.attempts.filter(attempt => attempt.outcome === 'solo').map(attempt => attempt.title));
-  const priorities = metrics.patterns
-    .filter(pattern => pattern.independent < pattern.total)
-    .map(pattern => ({
-      coverage: pattern.independent / pattern.total,
-      problem: patternMap.get(pattern.name)
-        .filter(card => !solo.has(card.title))
-        .sort((a, b) => Number(deckHistory.has(a.title)) - Number(deckHistory.has(b.title)) ||
-          difficultyRank[a.difficulty] - difficultyRank[b.difficulty])[0]
-    }))
-    .sort((a, b) => a.coverage - b.coverage ||
-      difficultyRank[a.problem.difficulty] - difficultyRank[b.problem.difficulty]);
-  const suggestions = priorities.slice(0, 3).map(({ problem }) =>
-    problemAction(problem, 'Practice', problem.pattern + ' · ' + problem.difficulty, 'Practice'));
-  byId('recommendation-copy').textContent = suggestions.length
-    ? 'Start with patterns where you’ve solved the smallest share of questions on your own.'
-    : 'You have a solo solve for every problem. Revisit a pattern or try another timed solve.';
-  byId('recommendations').replaceChildren(...suggestions);
 }
 
 function problemLink(problem) {
@@ -397,32 +439,48 @@ function renderSprint() {
   const { day, totalCovered, covered, remaining, review, drills, mock, focus } = model;
   const anchors = sprintAnchorRows(day);
   const anchorAttempts = anchors.filter(row => row.attempt).length;
-  const started = Boolean(progress.sprint);
+  const finalDay = day.number === sprintDays.length;
+  const mockInProgress = isMockOpen();
+  const currentTask = session.mode === 'sprint' && session.day === day.number && session.cards.length
+    ? session.task : null;
+  const tasks = [
+    { key: 'review', pending: review.length, start: 'Start review', resume: 'Resume review' },
+    { key: 'anchors', pending: anchors.length - anchorAttempts, start: 'Code anchor problems', resume: 'Resume Go anchors' },
+    { key: 'coverage', pending: remaining.length, start: 'Cover remaining questions', resume: 'Resume question coverage' },
+    { key: 'mock', pending: finalDay && (mockInProgress || mock.length === 2), start: 'Start timed mock', resume: 'Resume timed mock' },
+    { key: 'drills', pending: false, resume: 'Resume Go drills' }
+  ];
+  const active = tasks.find(task => task.key === currentTask);
+  const nextTask = active ?? tasks.find(task => task.pending);
 
   byId('sprint-total').textContent = totalCovered + ' / ' + problems.length + ' covered';
   byId('sprint-total-bar').max = problems.length;
   byId('sprint-total-bar').value = totalCovered;
   byId('sprint-day-number').textContent = 'Day ' + day.number + ' of ' + sprintDays.length;
   byId('sprint-day-title').textContent = day.title;
-  byId('sprint-day-topics').textContent = day.topics;
-  byId('sprint-day-count').textContent = covered + ' / ' + day.cards.length + ' questions covered';
+  byId('sprint-day-count').textContent = covered + ' of ' + day.cards.length + ' questions covered';
   byId('sprint-focus').textContent = focus;
-  byId('sprint-review-count').textContent = quantity(review.length, 'card') + ' ready';
-  byId('sprint-coverage-count').textContent = quantity(remaining.length, 'question') + ' left today';
-  byId('sprint-anchor-count').textContent = anchorAttempts + ' / ' + anchors.length + ' attempted';
-  byId('sprint-drill-count').textContent = quantity(drills.length, 'problem') + ' in this set';
-  byId('sprint-mock').hidden = day.number !== sprintDays.length;
-  const mockInProgress = isMockOpen();
-  document.querySelector('[data-sprint-run="mock"]').textContent = mockInProgress ? 'Resume mock' : 'Start timed mock';
+  byId('sprint-review-count').textContent = review.length ? quantity(review.length, 'card') + ' ready' : 'Caught up';
+  byId('sprint-coverage-count').textContent = remaining.length ? quantity(remaining.length, 'question') + ' left' : 'Covered for today';
+  byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
+  byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
+  byId('sprint-mock').hidden = !finalDay;
   byId('sprint-mock-count').textContent = mockInProgress ? 'Mock in progress'
-    : mock.length === 2 ? 'Two fresh problems' : 'Fewer than two fresh Medium problems remain';
+    : mock.length === 2 ? 'Two Medium problems ready' : 'Fewer than two unattempted Medium problems remain';
   byId('sprint-anchors').replaceChildren(...anchors.map(({ problem, attempt }) =>
     sprintProblemRow(problem.title, problem.difficulty + (attempt ? ' · ' + attemptLabels[attempt.outcome] : ''))));
   byId('sprint-drills').replaceChildren(...drills.map(({ problem, reason }) => sprintProblemRow(problem.title, reason)));
 
-  const nextDay = byId('start-sprint');
-  nextDay.hidden = started && day.number === sprintDays.length;
-  nextDay.textContent = started ? 'Go to Day ' + (day.number + 1) + ' →' : 'Start this plan →';
+  const primary = byId('start-sprint');
+  primary.hidden = !nextTask && finalDay;
+  if (nextTask) {
+    primary.dataset.sprintRun = nextTask.key;
+    primary.textContent = active ? nextTask.resume : nextTask.start;
+  } else {
+    delete primary.dataset.sprintRun;
+    primary.textContent = 'Go to Day ' + (day.number + 1) + ' →';
+  }
+
   const counts = {
     review: review.length,
     coverage: remaining.length,
@@ -430,16 +488,16 @@ function renderSprint() {
     drills: drills.length,
     mock: mockInProgress || mock.length === 2 ? 1 : 0
   };
-  for (const button of document.querySelectorAll('[data-sprint-run]')) {
-    button.disabled = counts[button.dataset.sprintRun] === 0;
+  for (const button of document.querySelectorAll('#sprint button[data-sprint-run]:not(#start-sprint)')) {
+    const task = button.dataset.sprintRun;
+    button.hidden = task === nextTask?.key || counts[task] === 0;
   }
 
   byId('sprint-days').replaceChildren(...sprintDays.map(item => {
-    const button = element('button', undefined, 'button secondary sprint-day');
+    const button = element('button', 'Day ' + item.number, 'button secondary sprint-day');
     button.type = 'button';
     button.dataset.sprintDay = item.number;
     button.setAttribute('aria-pressed', String(item.number === day.number));
-    button.append(element('strong', 'Day ' + item.number), element('span', quantity(item.cards.length, 'question')));
     return button;
   }));
 }
@@ -457,7 +515,7 @@ function selectSprintDay(day, start = false) {
 }
 
 function openSprintSession(task) {
-  if (task === 'mock' && isMockOpen()) {
+  if (session.mode === 'sprint' && session.day === sprintViewDay && session.task === task && session.cards.length) {
     showReview();
     return;
   }
@@ -549,6 +607,7 @@ function setPage() {
     renderLibrary();
   }
   if (changed && activePage) {
+    notice('');
     window.scrollTo(0, 0);
     byId(page + '-title').focus({ preventScroll: true });
   }
@@ -564,12 +623,10 @@ function showReview() {
   }
 }
 
-function reviewQueue(pattern) {
-  const due = progress.dueCards();
-  if (pattern) return due.filter(card => card.pattern === pattern).slice(0, sessionSize);
-
-  const overdue = due.filter(card => Object.hasOwn(progress.reviews, card.title));
-  const newCards = due.filter(card => !Object.hasOwn(progress.reviews, card.title));
+function reviewPlan(pattern) {
+  const ready = progress.dueCards().filter(card => !pattern || card.pattern === pattern);
+  const due = ready.filter(card => Object.hasOwn(progress.reviews, card.title));
+  const newCards = ready.filter(card => !Object.hasOwn(progress.reviews, card.title));
   const patterns = new Set();
   const firstOfEachPattern = newCards.filter(card => {
     if (patterns.has(card.pattern)) return false;
@@ -577,28 +634,42 @@ function reviewQueue(pattern) {
     return true;
   });
   const mixed = new Set(firstOfEachPattern);
-  return [...overdue, ...firstOfEachPattern, ...newCards.filter(card => !mixed.has(card))].slice(0, sessionSize);
+  const cards = [...due, ...firstOfEachPattern, ...newCards.filter(card => !mixed.has(card))].slice(0, sessionSize);
+  return { due, newCards, cards };
 }
 
 function studyPattern(pattern, title, mode = 'browse') {
   const cards = pattern ? patternMap.get(pattern) : problems;
-  const queue = mode === 'due' ? reviewQueue(pattern) : cards;
+  let queue = mode === 'due' ? reviewPlan(pattern).cards : cards;
+  const first = mode === 'due' && title ? cards.find(card => card.title === title) : null;
+  if (first) queue = [first, ...queue.filter(card => card !== first)].slice(0, sessionSize);
   session = {
     mode,
     pattern,
     cards: queue,
     index: title ? Math.max(0, queue.findIndex(card => card.title === title)) : 0,
-    size: queue.length
+    size: queue.length,
+    reasons: new Map(),
+    retries: new Set()
   };
   byId('review-pattern').value = pattern;
   renderCard();
   showReview();
 }
 
+function showHint(open) {
+  byId('hint-text').hidden = !open;
+  byId('card-hint').textContent = open ? 'Hide hint' : 'Show hint';
+  byId('card-hint').setAttribute('aria-expanded', String(open));
+}
+
 function reveal(open) {
   byId('answer').hidden = !open;
-  byId('reveal').textContent = open ? 'Hide pattern' : 'Reveal pattern';
+  byId('reveal').textContent = open ? 'Hide answer' : 'Reveal answer';
   byId('reveal').setAttribute('aria-expanded', String(open));
+  byId('card-hint').hidden = open || session.task === 'mock';
+  if (open) showHint(false);
+  byId('review-ratings').hidden = !open || Boolean(isPracticeQueue() && sprintTasks[session.task].coding);
 }
 
 function updateAttemptStatus() {
@@ -640,18 +711,22 @@ function renderCard(focus = false) {
     return;
   }
   const guide = concurrency ? problem : patternGuide[problem.pattern];
+  const card = concurrency ? null : flashcardDetails[problem.slug];
   byId('card-counter').textContent = task || session.mode === 'due'
     ? quantity(session.cards.length, task?.coding ? 'problem' : 'card') + ' left in this set'
     : 'Card ' + (session.index + 1) + ' of ' + session.cards.length;
-  byId('front-copy').textContent = concurrency ? problem.prompt : session.task === 'mock'
-    ? 'Spend up to 35 minutes on this problem. Code it from a blank editor, then log your attempt.'
-    : task?.coding ? 'Try the problem in Go first. Log the outcome, time, and whether you could explain the solution.'
-      : 'What approach would you use? Say what you’d track or update before you reveal the pattern.';
-  const reason = task ? session.reasons.get(problem.title) : '';
+  byId('front-copy').textContent = concurrency ? problem.prompt : card.prompt;
+  byId('card-sample').hidden = !card;
+  byId('card-sample-input').textContent = card?.sample ?? '';
+  const taskNote = session.task === 'mock'
+    ? 'Budget up to 35 minutes. Code from a blank editor, then log your attempt.'
+    : task?.coding ? 'Try it in Go before using the hint or revealing the answer.' : '';
+  byId('card-task-note').textContent = taskNote;
+  byId('card-task-note').hidden = !taskNote;
+  const reason = session.reasons?.get(problem.title);
   byId('sprint-card-reason').textContent = reason ?? '';
   byId('sprint-card-reason').hidden = !reason;
   byId('reveal').hidden = session.task === 'mock';
-  document.querySelector('.ratings').hidden = Boolean(task?.coding);
   byId('card-difficulty').textContent = problem.difficulty;
   byId('card-difficulty').dataset.level = problem.difficulty;
   byId('card-title').textContent = problem.title;
@@ -670,14 +745,22 @@ function renderCard(focus = false) {
     leetcodeLink.setAttribute('aria-label', problem.title + ' on LeetCode (opens in new tab)');
   }
   byId('answer-pattern').textContent = problem.pattern;
-  byId('answer-clue').textContent = guide.clue;
+  byId('answer-clue').textContent = card?.cue ?? guide.clue;
+  byId('hint-text').textContent = card?.cue ?? guide.clue;
   byId('answer-idea').textContent = guide.idea;
-  byId('answer-example').textContent = concurrency ? problem.example : patternExamples[problem.pattern];
+  byId('answer-example-label').textContent = concurrency ? 'Worked example' : 'Walk through the input';
+  byId('answer-example').textContent = card?.walkthrough ?? problem.example;
   byId('answer-go').textContent = guide.go;
+  const intervals = progress.reviewIntervals(problem.title);
+  for (const button of byId('review-ratings').querySelectorAll('[data-rating]')) {
+    const days = intervals[button.dataset.rating];
+    button.querySelector('small').textContent = days === 1 ? 'Tomorrow' : 'In ' + quantity(days, 'day');
+  }
   byId('go-details').open = false;
   byId('previous').disabled = session.index === 0;
   byId('next').disabled = session.index >= session.cards.length - 1;
   updateAttemptStatus();
+  showHint(false);
   reveal(false);
   if (focus) byId('card-title').focus();
 }
@@ -707,7 +790,7 @@ function rateCard(rating) {
     const review = progress.rate(problem.title, rating);
     let retry = false;
     if (session.mode === 'due' || isPracticeQueue()) {
-      retry = advanceQueuedCard(session.task === 'review' && rating === 'again');
+      retry = advanceQueuedCard((session.mode === 'due' || session.task === 'review') && rating === 'again');
     } else if (session.index < session.cards.length - 1) {
       session.index++;
     }
@@ -1131,6 +1214,11 @@ document.addEventListener('click', event => {
   } else if (button.dataset.concurrencyProblem) {
     const problem = concurrencyByTitle.get(button.dataset.concurrencyProblem);
     openPracticeSession('concurrency', 'review', [{ problem }]);
+  } else if (button.dataset.action === 'today-practice') {
+    if (canResumeToday()) showReview();
+    else studyPattern('', null, 'due');
+  } else if (button.dataset.drillPattern) {
+    studyPattern(button.dataset.drillPattern, button.dataset.startProblem, 'due');
   } else if (button.dataset.action === 'review-due') {
     studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due');
   } else if (button.dataset.problem) {
@@ -1143,12 +1231,10 @@ document.addEventListener('click', event => {
   }
 });
 
-byId('start-sprint').addEventListener('click', () => {
-  const starting = !progress.sprint;
-  if (selectSprintDay(starting ? sprintViewDay : sprintViewDay + 1, true)) {
+byId('start-sprint').addEventListener('click', event => {
+  if (event.currentTarget.dataset.sprintRun) return;
+  if (selectSprintDay(sprintViewDay + 1, true)) {
     renderSprint();
-    if (starting) notice('Your seven-day plan is started. Review or code a problem to record your first rep.');
-    byId('sprint-day-title').setAttribute('tabindex', '-1');
     byId('sprint-day-title').focus();
   }
 });
@@ -1161,6 +1247,7 @@ byId('empty-action').addEventListener('click', () => {
 });
 byId('previous').addEventListener('click', () => moveCard(-1));
 byId('next').addEventListener('click', () => moveCard(1));
+byId('card-hint').addEventListener('click', () => showHint(byId('hint-text').hidden));
 byId('reveal').addEventListener('click', () => reveal(byId('answer').hidden));
 byId('export').addEventListener('click', exportProgress);
 byId('import').addEventListener('click', () => byId('progress-file').click());
