@@ -367,14 +367,26 @@ function renderLibrary() {
 }
 
 function renderQuestionTiles(container, questions, action, { currentTitle, pending } = {}) {
+  const showProgress = progress.storageScope !== null;
+  const tiles = element('div', undefined, 'question-tiles');
+  if (!showProgress) {
+    for (const problem of questions) tiles.append(questionTile(problem, action));
+    container.replaceChildren(tiles);
+    if (cloudStore.configured) container.prepend(element('p', 'Sign in to see solve status.', 'question-grid-note'));
+    return;
+  }
+
   const labels = {
     logged: 'Go solve logged',
     unlogged: 'Solved on LeetCode, no Go solve logged',
     unsolved: 'No solve recorded'
   };
-  const logged = new Set(progress.attempts.filter(attempt => attempt.outcome !== 'stuck').map(attempt => attempt.title));
+  const logged = new Set();
   const attemptCounts = new Map();
-  for (const { title } of progress.attempts) attemptCounts.set(title, (attemptCounts.get(title) ?? 0) + 1);
+  for (const { title, outcome } of progress.attempts) {
+    if (outcome !== 'stuck') logged.add(title);
+    attemptCounts.set(title, (attemptCounts.get(title) ?? 0) + 1);
+  }
   const external = new Set(progress.solveHistory.map(row => row.title));
   const legend = element('ul', undefined, 'question-grid-legend');
   legend.setAttribute('aria-label', 'Question colors');
@@ -387,23 +399,27 @@ function renderQuestionTiles(container, questions, action, { currentTitle, pendi
     legend.append(item);
   }
 
-  const tiles = element('div', undefined, 'question-tiles');
   for (const problem of questions) {
     const state = logged.has(problem.title) ? 'logged' : external.has(problem.title) ? 'unlogged' : 'unsolved';
-    const button = element('button', questionNumber.get(problem.title), 'question-tile');
-    button.type = 'button';
-    button.dataset[action] = problem.title;
-    button.dataset.solveState = state;
     const attempts = attemptCounts.get(problem.title);
     const covered = pending && !pending.has(problem.title);
     const status = [labels[state], attempts && quantity(attempts, 'Go attempt'), covered && 'Covered for this day'];
-    button.title = [problem.title, ...status.filter(Boolean)].join(' · ');
-    button.setAttribute('aria-label', button.title);
+    const button = questionTile(problem, action, [problem.title, ...status.filter(Boolean)].join(' · '));
+    button.dataset.solveState = state;
     if (problem.title === currentTitle) button.setAttribute('aria-current', 'true');
     if (covered) button.setAttribute('data-covered', '');
     tiles.append(button);
   }
   container.replaceChildren(legend, tiles);
+}
+
+function questionTile(problem, action, title = problem.title) {
+  const button = element('button', questionNumber.get(problem.title), 'question-tile');
+  button.type = 'button';
+  button.dataset[action] = problem.title;
+  button.title = title;
+  button.setAttribute('aria-label', title);
+  return button;
 }
 
 function renderQuestionBrowser() {
@@ -548,6 +564,7 @@ function renderSprint() {
   byId('sprint-day-title').textContent = day.title;
   byId('sprint-day-count').textContent = covered + ' of ' + day.cards.length + ' covered · ' + review.length + ' left';
   byId('sprint-focus').textContent = focus;
+  byId('sprint-coverage-note').hidden = progress.storageScope === null;
   renderQuestionTiles(byId('sprint-question-grid'), day.cards, 'dayQuestion', {
     pending: new Set(review.map(({ problem }) => problem.title))
   });
