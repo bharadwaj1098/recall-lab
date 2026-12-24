@@ -35,7 +35,7 @@ const recallLabels = { again: 'Missed it', hard: 'Needed a hint', solid: 'Recall
 const recallDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const difficultyRank = { Easy: 0, Medium: 1, Hard: 2 };
 const sprintTasks = {
-  review: { label: 'Adaptive recall', coding: false },
+  review: { label: 'Review batch', coding: false },
   coverage: { label: 'Question coverage', coding: false },
   anchors: { label: 'Go anchor problems', coding: true },
   drills: { label: 'Extra Go drills', coding: true },
@@ -443,6 +443,31 @@ function renderMockClock() {
   tick();
 }
 
+function renderSprintFlashcards(day, review, remaining, resumed) {
+  const cards = resumed
+    ? session.cards.map(problem => ({ problem, reason: session.reasons.get(problem.title) ?? '' }))
+    : review;
+  const counts = { new: 0, due: 0, retry: 0 };
+  for (const card of review) counts[card.kind]++;
+  const labels = [
+    counts.new && counts.new + ' new for Day ' + day.number,
+    counts.due && quantity(counts.due, 'due review'),
+    counts.retry && counts.retry + (counts.retry === 1 ? ' retry' : ' retries')
+  ].filter(Boolean);
+  byId('sprint-review-count').textContent = resumed ? quantity(cards.length, 'card') + ' left in this review batch'
+    : labels.length ? 'This batch · ' + labels.join(' · ') : 'Caught up';
+  byId('sprint-review-intro').textContent = cards.length
+    ? 'Review sets mix new cards for this day with due reviews and recent misses from any day.'
+    : 'There are no cards queued for recall right now.';
+  byId('sprint-review-cards').replaceChildren(...cards.map(({ problem, reason }) =>
+    sprintProblemRow(problem.title, reason)));
+
+  const notCovered = new Set(remaining);
+  byId('sprint-day-card-count').textContent = 'All ' + day.cards.length + ' Day ' + day.number + ' questions';
+  byId('sprint-day-cards').replaceChildren(...day.cards.map(problem =>
+    sprintProblemRow(problem.title, problem.pattern + (notCovered.has(problem) ? '' : ' · Covered'))));
+}
+
 function renderSprint() {
   const model = buildSprintDay(sprintViewDay, progress);
   const { day, totalCovered, covered, remaining, review, drills, mock, focus } = model;
@@ -453,7 +478,7 @@ function renderSprint() {
   const currentTask = session.mode === 'sprint' && session.day === day.number && session.cards.length
     ? session.task : null;
   const tasks = [
-    { key: 'review', pending: review.length, start: 'Start review', resume: 'Resume review' },
+    { key: 'review', pending: review.length, start: 'Start review batch', resume: 'Resume review batch' },
     { key: 'anchors', pending: anchors.length - anchorAttempts, start: 'Code anchor problems', resume: 'Resume Go anchors' },
     { key: 'coverage', pending: remaining.length, start: 'Cover remaining questions', resume: 'Resume question coverage' },
     { key: 'mock', pending: finalDay && (mockInProgress || mock.length === 2), start: 'Start timed mock', resume: 'Resume timed mock' },
@@ -467,10 +492,12 @@ function renderSprint() {
   byId('sprint-total-bar').value = totalCovered;
   byId('sprint-day-number').textContent = 'Day ' + day.number + ' of ' + sprintDays.length;
   byId('sprint-day-title').textContent = day.title;
-  byId('sprint-day-count').textContent = covered + ' of ' + day.cards.length + ' questions covered';
+  byId('sprint-day-count').textContent = 'Day coverage · ' + covered + ' of ' + day.cards.length + ' assigned questions covered';
   byId('sprint-focus').textContent = focus;
-  byId('sprint-review-count').textContent = review.length ? quantity(review.length, 'card') + ' ready' : 'Caught up';
+  renderSprintFlashcards(day, review, remaining, currentTask === 'review');
   byId('sprint-coverage-count').textContent = remaining.length ? quantity(remaining.length, 'question') + ' left' : 'Covered for today';
+  document.querySelector('.sprint-steps [data-sprint-run="coverage"]').textContent =
+    'Cover all ' + remaining.length + ' remaining';
   byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
   byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
   byId('sprint-mock').hidden = !finalDay;
@@ -684,6 +711,12 @@ function reveal(open) {
 }
 
 function renderCardProgress() {
+  const coverage = byId('review-day-coverage');
+  coverage.hidden = session.mode !== 'sprint';
+  if (session.mode === 'sprint') {
+    const { day, covered } = buildSprintDay(session.day, progress);
+    coverage.textContent = 'Day coverage · ' + covered + ' of ' + day.cards.length + ' covered';
+  }
   const problem = session.cards[session.index];
   if (!problem) return;
 
@@ -729,6 +762,7 @@ function renderCard(focus = false) {
   byId('review-sprint-info').textContent = concurrency ? taskLabel : task ? 'Day ' + session.day + ' · ' + taskLabel : '';
   byId('study').hidden = !problem;
   byId('empty-study').hidden = Boolean(problem);
+  renderCardProgress();
 
   if (!problem) {
     const completed = task || (session.mode === 'due' && session.size > 0);
@@ -744,7 +778,8 @@ function renderCard(focus = false) {
   const guide = concurrency ? problem : patternGuide[problem.pattern];
   const card = concurrency ? null : flashcardDetails[problem.slug];
   byId('card-counter').textContent = task || session.mode === 'due'
-    ? quantity(session.cards.length, task?.coding ? 'problem' : 'card') + ' left in this set'
+    ? quantity(session.cards.length, task?.coding ? 'problem' : 'card') +
+      (session.mode === 'sprint' && session.task === 'review' ? ' left in this review batch' : ' left in this set')
     : 'Card ' + (session.index + 1) + ' of ' + session.cards.length;
   byId('front-copy').textContent = concurrency ? problem.prompt : card.prompt;
   byId('card-sample').hidden = !card;
@@ -785,7 +820,6 @@ function renderCard(focus = false) {
   byId('go-details').open = false;
   byId('previous').disabled = session.index === 0;
   byId('next').disabled = session.index >= session.cards.length - 1;
-  renderCardProgress();
   showHint(false);
   reveal(false);
   if (focus) byId('card-title').focus();

@@ -11,12 +11,12 @@
   <script defer src="./concurrency.js"></script>
   <script defer src="./atlas-history.js"></script>
   <script defer src="./progress.js?v=practice-design-7"></script>
-  <script defer src="./sprint.js?v=practice-design-7"></script>
+  <script defer src="./sprint.js?v=day-review-9"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-solves-3"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
   <script defer src="./cloud-sync.js?v=account-restore-5"></script>
-  <script defer src="./app.js?v=card-verdict-8"></script>
+  <script defer src="./app.js?v=day-review-9"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -161,6 +161,16 @@
               <div class="sprint-step-copy">
                 <h4>Review flashcards</h4>
                 <p class="muted" id="sprint-review-count"></p>
+                <p class="muted">Each batch has up to 12 cards and can include repeats. Day coverage counts each assigned question once.</p>
+                <details class="sprint-anchor-details">
+                  <summary>See this day’s flashcards</summary>
+                  <p id="sprint-review-intro" class="muted"></p>
+                  <ul class="sprint-problem-list" id="sprint-review-cards"></ul>
+                  <details class="sprint-details">
+                    <summary id="sprint-day-card-count"></summary>
+                    <ul class="sprint-problem-list" id="sprint-day-cards"></ul>
+                  </details>
+                </details>
               </div>
               <button class="button secondary" type="button" data-sprint-run="review">Start review</button>
             </li>
@@ -279,13 +289,14 @@
         <div>
           <p class="kicker">NeetCode 150 in Go</p>
           <h1 id="review-title" tabindex="-1">Flashcards</h1>
-          <p class="muted">Recall the approach, then rate the card. Log a Go solve when you code the solution.</p>
+          <p class="muted">Try the sample and name the pattern before you reveal the answer. Pick a recall rating to schedule the next review.</p>
         </div>
         <a class="button secondary" href="#overview">View readiness <span aria-hidden="true">↗</span></a>
       </header>
       <div class="review-sprint-bar" id="review-sprint-bar" hidden>
         <a class="text-link" id="review-practice-back" href="#sprint">← Back to the 7-day plan</a>
         <span id="review-sprint-info"></span>
+        <span id="review-day-coverage" hidden></span>
         <strong id="sprint-mock-clock" role="timer" hidden></strong>
       </div>
       <div class="review-tools" id="neetcode-review-tools">

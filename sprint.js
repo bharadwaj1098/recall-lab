@@ -118,17 +118,17 @@ function sprintReviewCards(day, evidence, reviews, now) {
     if (!review) return [];
     const recentMiss = review.rating === 'again' && now - review.updatedAt <= 2 * sprintDayMillis;
     if (!recentMiss && review.due > now) return [];
-    const reason = recentMiss ? 'Missed recently. Recall the approach again.'
-      : review.rating === 'hard' ? 'Due for review after you needed a hint.'
-        : 'Spaced review is due.';
+    const kind = recentMiss ? 'retry' : 'due';
+    const sourceDay = sprintDayByTitle.get(problem.title);
+    const reason = (recentMiss ? 'Recent miss' : 'Due review') + ' · Day ' + sourceDay + ' card';
     const priority = recentMiss ? 3 + Math.min(evidence.recentMisses.get(problem.title) ?? 0, 2)
       : review.rating === 'hard' ? 2 : 1;
-    return [{ problem, reason, priority, due: review.due }];
+    return [{ problem, kind, reason, priority, due: review.due }];
   }).sort((a, b) => b.priority - a.priority || a.due - b.due);
 
   const newCards = day.cards.filter(problem => !reviews[problem.title])
     .sort((a, b) => Number(evidence.covered.has(a.title)) - Number(evidence.covered.has(b.title)))
-    .map(problem => ({ problem, reason: 'New flashcard for Day ' + day.number + '.' }));
+    .map(problem => ({ problem, kind: 'new', reason: 'New for Day ' + day.number }));
   const reserved = Math.min(3, newCards.length);
   return [...overdue.slice(0, limit - reserved), ...newCards].slice(0, limit);
 }
