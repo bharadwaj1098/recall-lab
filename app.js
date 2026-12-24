@@ -808,6 +808,27 @@ const cloudButtons = {
   'cloud-sign-out': 'signOut'
 };
 
+function renderStarSync(state, account) {
+  const status = byId('star-sync-status');
+  const chartState = state === 'syncing' && status.dataset.state === 'synced' ? 'synced' : state;
+  const labels = {
+    checking: 'Checking GitHub sign-in…',
+    restoring: 'Restoring your star map…',
+    syncing: 'Syncing progress…',
+    synced: account ? 'Synced for @' + account.login : 'Synced',
+    error: 'Sync unavailable',
+    'wrong-account': 'Sync paused',
+    'signed-out': 'Guest progress',
+    unconfigured: 'Saved on this device'
+  };
+  const label = labels[chartState] ?? '';
+  if (status.textContent !== label) status.textContent = label;
+  status.dataset.state = chartState;
+  const hasSavedCoverage = dashboardMetrics?.starMap.some(group => group.independent || group.historical);
+  const loading = state === 'checking' || (state === 'restoring' && !hasSavedCoverage);
+  byId('star-chart').setAttribute('aria-busy', String(loading));
+}
+
 function renderCloudStatus({ state, message, account, connected }) {
   const status = byId('cloud-status');
   status.textContent = message;
@@ -815,15 +836,22 @@ function renderCloudStatus({ state, message, account, connected }) {
   const identity = byId('cloud-account');
   identity.hidden = !account;
   identity.textContent = account ? 'Signed in as @' + account.login + '.' : '';
+  const sidebarAccount = byId('sidebar-account');
+  sidebarAccount.hidden = !account;
+  sidebarAccount.textContent = account ? '@' + account.login : '';
+  sidebarAccount.title = sidebarAccount.textContent;
+
+  renderStarSync(state, account);
   const caption = byId('storage-caption');
   caption.textContent = state === 'synced' ? 'Progress synced across devices.'
-    : state === 'syncing' ? 'Progress saved here. Syncing…'
+    : ['checking', 'restoring'].includes(state) ? message
+      : state === 'syncing' ? 'Progress saved here. Syncing…'
       : 'Progress is saved in this browser.';
 
   byId('cloud-sign-in').hidden = !cloudStore.configured || Boolean(account) ||
     !['signed-out', 'error'].includes(state);
   byId('cloud-sync-now').hidden = !connected;
-  byId('cloud-sync-now').disabled = state === 'syncing';
+  byId('cloud-sync-now').disabled = state === 'syncing' || state === 'restoring';
   byId('cloud-retry').hidden = connected || state !== 'error';
   const signOut = byId('cloud-sign-out');
   if (signOut.disabled && state === 'signed-out') {

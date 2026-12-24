@@ -45,6 +45,7 @@ button, summary { cursor: pointer; }
 .sidebar nav span { width: 17px; text-align: center; }
 .backup { margin-top: auto; border-top: 1px solid #354253; padding: 14px 7px 0; }
 .backup p { margin-bottom: 8px; color: #becadb; font-size: 12px; }
+.backup .backup-account { overflow: hidden; max-width: 11rem; color: #f1f6fc; text-overflow: ellipsis; white-space: nowrap; }
 .backup-actions { display: flex; gap: 8px; }
 .backup button { background: transparent; color: #f1f6fc; border: 1px solid #556375; border-radius: 6px; padding: 4px 8px; font-size: 12px; }
 .backup button:hover { background: #243448; }
@@ -137,6 +138,11 @@ progress::-webkit-progress-bar { background: #e4ebf5; border-radius: 8px; }
 .method p { margin-top: 8px; }
 .star-panel { background: var(--navy); border-color: var(--navy); color: #f3f7fb; }
 .star-panel > p { margin-top: 6px; color: #bfcddf; font-size: 13px; }
+.star-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.star-sync-status { margin-left: auto; max-width: 100%; overflow-wrap: anywhere; color: #d5e1ee; font-size: 12px; }
+.star-sync-status[data-state="synced"] { color: var(--lime); }
+.star-sync-status[data-state="error"] { color: #ffbb88; }
+#star-chart[aria-busy="true"] { visibility: hidden; }
 #star-map { display: block; width: 100%; max-width: 430px; margin: 0 auto; }
 .star-grid { fill: none; stroke: #40566e; stroke-width: 1; }
 .star-axis { stroke: #40566e; stroke-width: 1; }
@@ -275,7 +281,8 @@ dialog .check { display: flex; align-items: baseline; gap: 7px; font-size: 13px;
 @media (max-width: 790px) {
   .sidebar { position: static; width: auto; padding: 12px 16px 9px; display: grid; grid-template-columns: 1fr auto; gap: 9px; }
   .sidebar .brand { padding: 0; }
-  .deck-name, .backup p { display: none; }
+  .deck-name, #storage-caption { display: none; }
+  .backup .backup-account { max-width: 9rem; margin-bottom: 4px; }
   .backup { grid-column: 2; grid-row: 1; margin: 0; padding: 0; border: 0; align-self: center; }
   .sidebar nav { grid-column: 1/-1; grid-row: 2; display: flex; gap: 3px; flex-wrap: wrap; }
   .sidebar nav a { padding: 6px 8px; font-size: 12px; gap: 4px; }

@@ -7,6 +7,7 @@ class RecallProgressSync {
   #running = null;
   #requested = false;
   #paused = false;
+  #restoring = false;
 
   constructor({ store, progress, onStatus, onMerge, onScopeChange }) {
     this.store = store;
@@ -26,6 +27,7 @@ class RecallProgressSync {
 
     const epoch = ++this.#authEpoch;
     this.#pauseWrites();
+    if (epoch === 1) this.#report('checking', 'Checking your GitHub sign-in…');
     try {
       const account = await this.store.account();
       if (epoch !== this.#authEpoch) return;
@@ -95,6 +97,7 @@ class RecallProgressSync {
     if (!this.#connected || !this.#account) return Promise.resolve();
     this.#clearTimer();
     this.#requested = true;
+    if (this.#restoring) this.#report('restoring', 'Restoring progress from your account…');
     if (this.#running) return this.#running;
 
     const account = this.#account;
@@ -109,12 +112,15 @@ class RecallProgressSync {
   async #flush(account, epoch) {
     try {
       if (!this.#isActive(account, epoch)) return;
-      this.#report('syncing', 'Syncing your progress…');
+      if (!this.#restoring) this.#report('syncing', 'Syncing your progress…');
       while (this.#requested && this.#isActive(account, epoch)) {
         this.#requested = false;
         await this.#reconcile(account, epoch);
       }
-      if (this.#isActive(account, epoch)) this.#report('synced', 'Progress synced to your account.');
+      if (this.#isActive(account, epoch)) {
+        this.#restoring = false;
+        this.#report('synced', 'Progress synced to your account.');
+      }
     } catch (error) {
       if (epoch === this.#authEpoch) {
         this.#requested = false;
@@ -129,20 +135,11 @@ class RecallProgressSync {
       const remote = await this.store.read(account.id);
       if (!this.#isActive(account, epoch)) return;
 
-      if (remote) {
-        const previous = RecallProgressSync.#fingerprint(this.progress.exportData());
-        const fromCloud = RecallProgressSync.#fingerprint(remote.snapshot);
-        if (previous === fromCloud) return;
-
-        const changes = this.progress.importData(remote.snapshot, { notify: false });
-        const merged = this.progress.exportData();
-        const mergedKey = RecallProgressSync.#fingerprint(merged);
-        if (previous !== mergedKey) this.onMerge(changes);
-        if (mergedKey === fromCloud) return;
-      }
+      const { snapshot, changes } = this.progress.reconcileCloudData(remote?.snapshot);
+      if (Object.values(changes).some(Boolean)) this.onMerge(changes);
+      if (remote && RecallProgressSync.#fingerprint(snapshot) === RecallProgressSync.#fingerprint(remote.snapshot)) return;
 
       if (!this.#isActive(account, epoch)) return;
-      const snapshot = this.progress.exportData();
       if (await this.store.write(account.id, remote?.revision ?? 0, snapshot)) return;
     }
     throw new Error('Cloud progress changed on another device. Your work is saved here. Try Sync now again.');
@@ -157,8 +154,10 @@ class RecallProgressSync {
   }
 
   #useAccount(account) {
+    const scope = this.#scopeFor(account);
+    this.#restoring = Boolean(account) && (this.#restoring || this.progress.storageScope !== scope);
     this.#account = account;
-    this.#setScope(this.#scopeFor(account));
+    this.#setScope(scope);
   }
 
   #isActive(account, epoch) {

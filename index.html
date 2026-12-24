@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111d2b">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=leetcode-solves-3">
+  <link rel="stylesheet" href="./styles.css?v=account-restore-5">
   <script defer src="./catalog.js"></script>
   <script defer src="./concurrency.js"></script>
   <script defer src="./atlas-history.js"></script>
-  <script defer src="./progress.js?v=leetcode-solves-3"></script>
+  <script defer src="./progress.js?v=account-restore-5"></script>
   <script defer src="./sprint.js"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-solves-3"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
-  <script defer src="./cloud-sync.js?v=automatic-sync-2"></script>
-  <script defer src="./app.js?v=sidebar-sign-out-4"></script>
+  <script defer src="./cloud-sync.js?v=account-restore-5"></script>
+  <script defer src="./app.js?v=account-restore-5"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -30,6 +30,7 @@
       <a href="#review" data-page="review"><span aria-hidden="true">▱</span> Flashcards</a>
     </nav>
     <div class="backup">
+      <p class="backup-account" id="sidebar-account" hidden></p>
       <p id="storage-caption">Progress is saved in this browser.</p>
       <div class="backup-actions">
         <button id="open-cloud-sync" type="button">Sync</button>
@@ -104,17 +105,22 @@
         </article>
 
         <article class="panel star-panel" aria-labelledby="star-map-title">
-          <h2 id="star-map-title">Pattern strength</h2>
+          <div class="star-header">
+            <h2 id="star-map-title">Pattern strength</h2>
+            <p class="star-sync-status" id="star-sync-status" role="status">Checking GitHub sign-in…</p>
+          </div>
           <p>LeetCode and solo Go solves as a share of each group’s questions.</p>
-          <svg id="star-map" viewBox="0 0 400 272" role="img" aria-labelledby="star-map-label star-map-description">
-            <title id="star-map-label">Pattern strength star map</title>
-            <desc id="star-map-description"></desc>
-            <g id="star-map-plot" aria-hidden="true"></g>
-          </svg>
-          <div class="star-legend">
-            <span><i class="star-key current" aria-hidden="true"></i>Solo Go solves</span>
-            <span id="star-history-key" hidden><i class="star-key history" aria-hidden="true"></i>LeetCode solves</span>
-            <span><i class="star-key target" aria-hidden="true"></i><span id="star-target"></span></span>
+          <div id="star-chart" aria-busy="true">
+            <svg id="star-map" viewBox="0 0 400 272" role="img" aria-labelledby="star-map-label star-map-description">
+              <title id="star-map-label">Pattern strength star map</title>
+              <desc id="star-map-description"></desc>
+              <g id="star-map-plot" aria-hidden="true"></g>
+            </svg>
+            <div class="star-legend">
+              <span><i class="star-key current" aria-hidden="true"></i>Solo Go solves</span>
+              <span id="star-history-key" hidden><i class="star-key history" aria-hidden="true"></i>LeetCode solves</span>
+              <span><i class="star-key target" aria-hidden="true"></i><span id="star-target"></span></span>
+            </div>
           </div>
         </article>
 

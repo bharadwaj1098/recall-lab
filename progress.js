@@ -226,7 +226,10 @@ class PracticeProgress {
   }
 
   exportData() {
-    const { leetcodeSolves, ...state } = this.#snapshot();
+    return PracticeProgress.#serialize(this.#snapshot());
+  }
+
+  static #serialize({ leetcodeSolves, ...state }) {
     return {
       format: PracticeProgress.#format,
       version: PracticeProgress.#version,
@@ -289,6 +292,23 @@ class PracticeProgress {
     const changes = this.#merge(state, incoming);
     this.#save(state, notify);
     return changes;
+  }
+
+  reconcileCloudData(data) {
+    const incoming = data == null ? null : this.#decode(data);
+    if (data != null && !incoming) throw new Error('Choose a Recall Lab progress backup.');
+
+    const state = this.#currentState();
+    const saved = this.#readSaved();
+    const changes = saved ? this.#merge(state, saved) : {};
+    const cloudChanges = incoming ? this.#merge(state, incoming) : {};
+    if (Object.values(cloudChanges).some(Boolean)) this.#save(state, false);
+    else if (Object.values(changes).some(Boolean)) this.#restoreState(state);
+
+    for (const [field, count] of Object.entries(cloudChanges)) {
+      changes[field] = (changes[field] ?? 0) + count;
+    }
+    return { snapshot: PracticeProgress.#serialize(state), changes };
   }
 
   metrics() {
@@ -396,8 +416,8 @@ class PracticeProgress {
     }
   }
 
-  #snapshot() {
-    const state = {
+  #currentState() {
+    return {
       reviews: { ...this.reviews },
       attempts: [...this.attempts],
       atlasHistory: [...this.atlasHistory],
@@ -406,6 +426,10 @@ class PracticeProgress {
       sprint: this.sprint,
       recallEvents: [...this.recallEvents]
     };
+  }
+
+  #snapshot() {
+    const state = this.#currentState();
     const stored = this.#readSaved();
     if (stored) this.#merge(state, stored);
     return state;
@@ -590,7 +614,7 @@ class PracticeProgress {
   }
 
   #merge(state, incoming) {
-    const added = { reviews: 0, attempts: 0, history: 0, profile: 0, recallEvents: 0 };
+    const added = { reviews: 0, attempts: 0, history: 0, profile: 0, recallEvents: 0, sprint: 0 };
     for (const [title, review] of Object.entries(incoming.reviews)) {
       const existing = state.reviews[title];
       if (!existing || PracticeProgress.#compareReviews(review, existing) > 0) {
@@ -613,7 +637,11 @@ class PracticeProgress {
       state.recallEvents.push(event);
       added.recallEvents++;
     }
-    state.sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
+    const sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
+    if (sprint !== state.sprint) {
+      state.sprint = sprint;
+      added.sprint = 1;
+    }
     if (incoming.atlasHistory?.length) {
       const merged = this.#mergeHistory(state.atlasHistory, incoming.atlasHistory);
       state.atlasHistory = merged.rows;
