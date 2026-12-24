@@ -848,17 +848,18 @@ function renderCloudStatus({ state, message, account, connected }) {
       : state === 'syncing' ? 'Progress saved here. Syncing…'
       : 'Progress is saved in this browser.';
 
-  byId('cloud-sign-in').hidden = !cloudStore.configured || Boolean(account) ||
+  const signIn = byId('cloud-sign-in');
+  signIn.hidden = !cloudStore.configured || Boolean(account) ||
     !['signed-out', 'error'].includes(state);
   byId('cloud-sync-now').hidden = !connected;
   byId('cloud-sync-now').disabled = state === 'syncing' || state === 'restoring';
   byId('cloud-retry').hidden = connected || state !== 'error';
   const signOut = byId('cloud-sign-out');
   if (signOut.disabled && state === 'signed-out') {
-    if (document.activeElement === signOut) byId('open-cloud-sync').focus();
+    if (document.activeElement === signOut) signIn.focus();
     notice('Signed out on this device.');
   }
-  if (signOut.disabled && state === 'error') notice(message, true);
+  if ((signIn.disabled || signOut.disabled) && state === 'error') notice(message, true);
   signOut.hidden = !account && state !== 'wrong-account';
   if (state === 'synced') {
     refreshSavedProfile();
