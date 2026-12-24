@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111d2b">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=question-grid-10">
+  <link rel="stylesheet" href="./styles.css?v=recall-choices-11">
   <script defer src="./catalog.js?v=practice-design-7"></script>
   <script defer src="./flashcards.js?v=practice-design-7"></script>
   <script defer src="./concurrency.js"></script>
   <script defer src="./atlas-history.js"></script>
-  <script defer src="./progress.js?v=question-grid-10"></script>
+  <script defer src="./progress.js?v=recall-choices-11"></script>
   <script defer src="./sprint.js?v=question-grid-10"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-solves-3"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
   <script defer src="./cloud-sync.js?v=account-restore-5"></script>
-  <script defer src="./app.js?v=question-grid-10"></script>
+  <script defer src="./app.js?v=recall-choices-11"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -263,7 +263,7 @@
         <div>
           <p class="kicker">NeetCode 150 in Go</p>
           <h1 id="review-title" tabindex="-1">Flashcards</h1>
-          <p class="muted">Try the sample and name the pattern before you reveal the answer. Pick a recall rating to schedule the next review.</p>
+          <p class="muted">Try the sample and name the pattern. Your flashcard choice schedules the next recall.</p>
         </div>
         <a class="button secondary" href="#overview">View readiness <span aria-hidden="true">↗</span></a>
       </header>
@@ -313,9 +313,19 @@
             <a class="text-link" id="concurrency-editor" href="https://go.dev/play/" target="_blank" rel="noopener noreferrer" hidden>Open Go Playground ↗</a>
             <button class="button secondary" id="log" type="button">Log Go attempt</button>
           </div>
-          <div class="card-answer-actions">
-            <button class="button secondary" id="card-hint" type="button" aria-expanded="false" aria-controls="hint-text" hidden>Show hint</button>
-            <button class="button primary" id="reveal" type="button" aria-expanded="false" aria-controls="answer">Reveal answer</button>
+          <div class="card-answer-actions" id="recall-actions" role="group" aria-label="Recall choices">
+            <button class="button secondary" id="card-hint" type="button" aria-expanded="false" aria-controls="hint-text">
+              <span id="hint-action-label">Show hint</span><small id="hint-interval">In 3 days</small>
+            </button>
+            <button class="button secondary" id="reveal" type="button" aria-expanded="false" aria-controls="answer">
+              <span id="answer-action-label">Reveal answer</span><small id="answer-interval">Tomorrow</small>
+            </button>
+            <button class="button primary" id="recall-independently" data-rating="solid" type="button">
+              Recalled it <small>In 7 days</small>
+            </button>
+            <button class="button secondary" id="recall-retry" data-rating="retry" type="button">
+              Retry <small>In 6 hours</small>
+            </button>
           </div>
           <p id="hint-text" class="card-hint-text" hidden></p>
           <div id="answer" hidden>
@@ -331,11 +341,6 @@
         <div class="study-nav">
           <button class="button secondary" id="previous" type="button">← Previous</button>
           <button class="button secondary" id="next" type="button">Next →</button>
-        </div>
-        <div class="ratings" id="review-ratings" role="group" aria-label="How well did you recall the approach?" hidden>
-          <button class="button secondary" data-rating="again" type="button">Missed it <small></small></button>
-          <button class="button secondary" data-rating="hard" type="button">Needed a hint <small></small></button>
-          <button class="button primary" data-rating="solid" type="button">Recalled it <small></small></button>
         </div>
       </div>
       <div id="empty-study" class="panel empty-study" hidden>

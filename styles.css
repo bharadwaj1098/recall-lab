@@ -279,6 +279,8 @@ progress::-webkit-progress-bar { background: #e4ebf5; border-radius: 8px; }
 .card-progress dd { margin-top: 2px; }
 .card-links { margin: 17px 0 22px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .card-answer-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+.card-answer-actions .button { flex-direction: column; gap: 1px; }
+.card-answer-actions small { font-size: 11px; font-weight: 500; }
 .flashcard .card-hint-text { padding: 10px 12px; border-left: 3px solid var(--blue); background: var(--blue-light); color: var(--ink); }
 #answer { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
 #answer h3 { font-size: 22px; letter-spacing: -.02em; }
@@ -287,22 +289,6 @@ progress::-webkit-progress-bar { background: #e4ebf5; border-radius: 8px; }
 #go-details { margin-block: 13px; font-size: 13px; }
 #go-details p { margin-top: 8px; }
 pre { overflow: auto; padding: 13px; border-radius: 8px; background: var(--navy); color: #e7f4ff; font: 12px/1.6 var(--mono); }
-.ratings {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 12px;
-  padding: 8px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--white);
-}
-.ratings .button { gap: 1px; flex-direction: column; padding-inline: 4px; }
-.ratings small { font-size: 11px; font-weight: 500; }
 .study-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
 .study-nav-complete { position: sticky; bottom: 0; z-index: 2; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); }
 .empty-study p { margin: 7px 0 15px; }
@@ -334,6 +320,7 @@ dialog .check { display: flex; align-items: baseline; gap: 7px; font-size: 13px;
   .sidebar nav { grid-column: 1/-1; grid-row: 2; display: flex; gap: 3px; flex-wrap: wrap; }
   .sidebar nav a { padding: 6px 8px; font-size: 12px; gap: 4px; }
   main { margin: 0; padding: 17px; }
+  .card-answer-actions { position: sticky; top: 0; z-index: 1; padding-block: 6px; background: var(--white); }
 }
 @media (max-width: 575px) {
   .hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "counts" "practice"; }

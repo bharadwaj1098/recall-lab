@@ -4,7 +4,9 @@ class PracticeProgress {
   static #format = 'recall-lab-progress';
   static #storageKey = 'recall-lab-progress-v4-tracks';
   static #version = 4;
-  static #day = 86_400_000;
+  static #hour = 3_600_000;
+  static #day = 24 * PracticeProgress.#hour;
+  static #reviewHours = { retry: 6, again: 24, hard: 72, solid: 168 };
   static #maxTimestamp = 8_640_000_000_000_000;
   static #ratings = new Set(['again', 'hard', 'solid']);
   static #ratingPriority = { again: 0, hard: 1, solid: 2 };
@@ -70,7 +72,7 @@ class PracticeProgress {
 
   recallSchedules() {
     const schedules = new Map(Object.entries(this.reviews).map(([title, review]) =>
-      [title, { ...review, source: 'recall' }]));
+      [title, { ...review, choice: PracticeProgress.#reviewChoice(review), source: 'recall' }]));
     const latestAttempts = new Map();
     for (const attempt of this.attempts) {
       if (schedules.has(attempt.title)) continue;
@@ -83,6 +85,12 @@ class PracticeProgress {
       schedules.set(title, PracticeProgress.#attemptSchedule(attempt));
     }
     return schedules;
+  }
+
+  static #reviewChoice(review) {
+    const retry = review.rating === 'again' &&
+      review.due - review.updatedAt === PracticeProgress.#reviewHours.retry * PracticeProgress.#hour;
+    return retry ? 'retry' : review.rating;
   }
 
   static #attemptSchedule({ at, outcome }) {
@@ -129,7 +137,8 @@ class PracticeProgress {
       if (state.solved) solved++;
 
       const dueNow = !schedule || schedule.due <= now;
-      const recentMiss = review?.rating === 'again' && now - review.updatedAt <= 2 * PracticeProgress.#day;
+      const recentMiss = review?.rating === 'again' && PracticeProgress.#reviewChoice(review) !== 'retry' &&
+        now - review.updatedAt <= 2 * PracticeProgress.#day;
       if (dueNow) due++;
       if (!dueNow && !recentMiss) continue;
 
@@ -196,31 +205,18 @@ class PracticeProgress {
     return drills;
   }
 
-  reviewIntervals(title) {
-    return PracticeProgress.#intervals(this.reviews[title]?.days ?? 0);
-  }
-
-  static #intervals(previousDays) {
-    return {
-      again: 1,
-      hard: Math.min(60, Math.max(3, Math.round(previousDays * 1.5))),
-      solid: Math.min(60, Math.max(7, previousDays * 2))
-    };
-  }
-
-  rate(title, rating) {
-    if (!this.titles.has(title) || !PracticeProgress.#ratings.has(rating)) {
+  rate(title, choice) {
+    if (!this.titles.has(title) || typeof choice !== 'string' || !Object.hasOwn(PracticeProgress.#reviewHours, choice)) {
       throw new Error('Choose a problem and a review rating.');
     }
 
     const state = this.#snapshot();
-    const previousDays = state.reviews[title]?.days ?? 0;
-    const days = PracticeProgress.#intervals(previousDays)[rating];
-
+    const hours = PracticeProgress.#reviewHours[choice];
+    const rating = choice === 'retry' ? 'again' : choice;
     const updatedAt = Math.max(Date.now(), (state.reviews[title]?.updatedAt ?? 0) + 1);
     const review = {
-      due: updatedAt + days * PracticeProgress.#day,
-      days,
+      due: updatedAt + hours * PracticeProgress.#hour,
+      days: Math.ceil(hours / 24),
       solid: rating === 'solid',
       rating,
       updatedAt
