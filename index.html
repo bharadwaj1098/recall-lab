@@ -15,7 +15,7 @@
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
   <script defer src="./cloud-sync.js?v=automatic-sync-2"></script>
-  <script defer src="./app.js?v=leetcode-solves-3"></script>
+  <script defer src="./app.js?v=sidebar-sign-out-4"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -33,6 +33,7 @@
       <p id="storage-caption">Progress is saved in this browser.</p>
       <div class="backup-actions">
         <button id="open-cloud-sync" type="button">Sync</button>
+        <button id="cloud-sign-out" type="button" hidden>Sign out</button>
       </div>
     </div>
   </aside>
@@ -346,7 +347,6 @@
       <button class="button primary" id="cloud-sign-in" type="button" hidden>Sign in with GitHub</button>
       <button class="button primary" id="cloud-sync-now" type="button" hidden>Sync now</button>
       <button class="button secondary" id="cloud-retry" type="button" hidden>Retry connection</button>
-      <button class="button secondary" id="cloud-sign-out" type="button" hidden>Sign out</button>
     </div>
     <div id="guest-transfer" class="cloud-detail" hidden>
       <p class="muted">This browser has progress saved while signed out.</p>

@@ -825,7 +825,13 @@ function renderCloudStatus({ state, message, account, connected }) {
   byId('cloud-sync-now').hidden = !connected;
   byId('cloud-sync-now').disabled = state === 'syncing';
   byId('cloud-retry').hidden = connected || state !== 'error';
-  byId('cloud-sign-out').hidden = !account && state !== 'wrong-account';
+  const signOut = byId('cloud-sign-out');
+  if (signOut.disabled && state === 'signed-out') {
+    if (document.activeElement === signOut) byId('open-cloud-sync').focus();
+    notice('Signed out on this device.');
+  }
+  if (signOut.disabled && state === 'error') notice(message, true);
+  signOut.hidden = !account && state !== 'wrong-account';
   if (state === 'synced') {
     refreshSavedProfile();
     refreshLeetCodeSolves();
