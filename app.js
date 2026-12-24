@@ -31,6 +31,8 @@ const readinessMeasures = [
 ];
 const starMapTarget = 72;
 const attemptLabels = { solo: 'Solved without hints', hinted: 'Solved with help', stuck: 'Couldn’t finish' };
+const recallLabels = { again: 'Missed it', hard: 'Needed a hint', solid: 'Recalled it' };
+const recallDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const difficultyRank = { Easy: 0, Medium: 1, Hard: 2 };
 const sprintTasks = {
   review: { label: 'Adaptive recall', coding: false },
@@ -70,6 +72,13 @@ function notice(message, isError = false) {
   node.textContent = message;
   node.toggleAttribute('data-error', isError);
   node.hidden = !message;
+}
+
+function reviewFeedback(message = '', error = false) {
+  const status = byId('review-feedback');
+  status.textContent = message;
+  status.toggleAttribute('data-error', error);
+  status.hidden = !message;
 }
 
 function progressBar(tag, label, value, max) {
@@ -606,8 +615,10 @@ function setPage() {
     updateDashboard();
     renderLibrary();
   }
+  if (page === 'review') renderCardProgress();
   if (changed && activePage) {
     notice('');
+    reviewFeedback();
     window.scrollTo(0, 0);
     byId(page + '-title').focus({ preventScroll: true });
   }
@@ -672,17 +683,37 @@ function reveal(open) {
   byId('review-ratings').hidden = !open || Boolean(isPracticeQueue() && sprintTasks[session.task].coding);
 }
 
-function updateAttemptStatus() {
+function renderCardProgress() {
   const problem = session.cards[session.index];
   if (!problem) return;
+
+  const review = progress.reviews[problem.title];
+  const recall = byId('recall-status');
+  recall.textContent = review ? recallLabels[review.rating] + ' · ' : 'Not rated yet';
+  if (review) {
+    if (review.due <= Date.now()) recall.append('Due now');
+    else {
+      const due = element('time', recallDate.format(review.due));
+      due.dateTime = new Date(review.due).toISOString();
+      recall.append('Next review ', due);
+    }
+  }
+
   const attempts = progress.attempts.filter(attempt => attempt.title === problem.title);
   const latest = attempts.reduce((current, attempt) => !current || attempt.at >= current.at ? attempt : current, null);
   byId('attempt-status').textContent = latest
     ? attemptLabels[latest.outcome] + ' · ' + quantity(attempts.length, 'attempt')
     : deckHistory.has(problem.title) ? 'Solved on LeetCode · no Go attempt logged' : 'No Go attempts logged';
+
+  const intervals = progress.reviewIntervals(problem.title);
+  for (const button of byId('review-ratings').querySelectorAll('[data-rating]')) {
+    const days = intervals[button.dataset.rating];
+    button.querySelector('small').textContent = days === 1 ? 'Tomorrow' : 'In ' + quantity(days, 'day');
+  }
 }
 
 function renderCard(focus = false) {
+  reviewFeedback();
   rememberPracticeSession();
   renderMockClock();
   const problem = session.cards[session.index];
@@ -751,15 +782,10 @@ function renderCard(focus = false) {
   byId('answer-example-label').textContent = concurrency ? 'Worked example' : 'Walk through the input';
   byId('answer-example').textContent = card?.walkthrough ?? problem.example;
   byId('answer-go').textContent = guide.go;
-  const intervals = progress.reviewIntervals(problem.title);
-  for (const button of byId('review-ratings').querySelectorAll('[data-rating]')) {
-    const days = intervals[button.dataset.rating];
-    button.querySelector('small').textContent = days === 1 ? 'Tomorrow' : 'In ' + quantity(days, 'day');
-  }
   byId('go-details').open = false;
   byId('previous').disabled = session.index === 0;
   byId('next').disabled = session.index >= session.cards.length - 1;
-  updateAttemptStatus();
+  renderCardProgress();
   showHint(false);
   reveal(false);
   if (focus) byId('card-title').focus();
@@ -794,12 +820,13 @@ function rateCard(rating) {
     } else if (session.index < session.cards.length - 1) {
       session.index++;
     }
-    notice(retry ? problem.title + ' will return later in this set.'
-      : problem.title + ' scheduled for review in ' + quantity(review.days, 'day') + '.');
     renderCard(true);
     updateDashboard();
+    reviewFeedback('Recall saved for ' + problem.title + '. ' + (retry
+      ? 'Try it again later in this set.'
+      : 'Next review ' + recallDate.format(review.due) + '.'));
   } catch (error) {
-    notice(error.message, true);
+    reviewFeedback(error.message, true);
   }
 }
 
@@ -852,7 +879,7 @@ function renderMergedProgress(changes) {
   if (activePage === 'patterns') renderLibrary();
   if (activePage === 'sprint') renderSprint();
   if (activePage === 'concurrency') renderConcurrency();
-  if (activePage === 'review') updateAttemptStatus();
+  if (activePage === 'review') renderCardProgress();
 }
 
 function renderProgressScope() {
@@ -996,6 +1023,8 @@ for (const [id, action] of Object.entries(cloudButtons)) {
 }
 async function restoreCloudProgress(minSolveAge) {
   await cloudSync.initialize();
+  if (activePage === 'overview') renderTodayPractice();
+  if (activePage === 'review') renderCardProgress();
   refreshSavedProfile();
   refreshLeetCodeSolves(minSolveAge);
 }
@@ -1276,18 +1305,19 @@ attemptForm.addEventListener('submit', event => {
   const fields = new FormData(attemptForm);
   const minutes = fields.get('minutes');
   try {
-    progress.logAttempt(pendingAttempt.title, {
+    const title = pendingAttempt.title;
+    progress.logAttempt(title, {
       outcome: fields.get('outcome'),
       minutes: minutes === '' ? null : Number(minutes),
       explained: fields.has('explained')
     });
     dialog.close();
-    notice('Go attempt saved.');
     if (isPracticeQueue()) {
       advanceQueuedCard();
       renderCard(true);
-    } else updateAttemptStatus();
+    } else renderCardProgress();
     updateDashboard();
+    reviewFeedback('Go attempt saved for ' + title + '.');
   } catch (error) {
     byId('attempt-error').textContent = error.message;
     byId('attempt-error').hidden = false;

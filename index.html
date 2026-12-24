@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111d2b">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=practice-design-7">
+  <link rel="stylesheet" href="./styles.css?v=card-verdict-8">
   <script defer src="./catalog.js?v=practice-design-7"></script>
   <script defer src="./flashcards.js?v=practice-design-7"></script>
   <script defer src="./concurrency.js"></script>
@@ -16,7 +16,7 @@
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=account-sync-1"></script>
   <script defer src="./cloud-sync.js?v=account-restore-5"></script>
-  <script defer src="./app.js?v=practice-design-7"></script>
+  <script defer src="./app.js?v=card-verdict-8"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -298,6 +298,7 @@
         </div>
       </div>
 
+      <p id="review-feedback" class="review-feedback" role="status" hidden></p>
       <div id="study">
         <article class="panel flashcard" aria-labelledby="card-title">
           <header class="card-meta"><span id="card-counter"></span><span class="difficulty" id="card-difficulty"></span></header>
@@ -313,6 +314,10 @@
             <h3>What to check</h3>
             <ul id="concurrency-check-list"></ul>
           </div>
+          <dl class="card-progress">
+            <div><dt>Recall</dt><dd id="recall-status"></dd></div>
+            <div><dt>Go attempt</dt><dd id="attempt-status"></dd></div>
+          </dl>
           <div class="card-links">
             <a class="text-link" id="leetcode" target="_blank" rel="noopener noreferrer">Open on LeetCode <span aria-hidden="true">↗</span></a>
             <a class="text-link" id="concurrency-editor" href="https://go.dev/play/" target="_blank" rel="noopener noreferrer" hidden>Open Go Playground ↗</a>
@@ -335,7 +340,6 @@
         </article>
         <div class="study-nav">
           <button class="button secondary" id="previous" type="button">← Previous</button>
-          <span id="attempt-status" class="muted"></span>
           <button class="button secondary" id="next" type="button">Next →</button>
         </div>
         <div class="ratings" id="review-ratings" role="group" aria-label="How well did you recall the approach?" hidden>
