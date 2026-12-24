@@ -111,26 +111,17 @@ function sprintEvidence(progress, now) {
   };
 }
 
-function sprintReviewCards(day, evidence, reviews, now) {
-  const limit = 12;
-  const overdue = problems.flatMap(problem => {
+function sprintReviewCards(remaining, evidence, reviews, now) {
+  const weakPatterns = new Set([...evidence.recallGaps, ...evidence.codingGaps].map(gap => gap.pattern));
+  return remaining.map(problem => {
     const review = reviews[problem.title];
-    if (!review) return [];
-    const recentMiss = review.rating === 'again' && now - review.updatedAt <= 2 * sprintDayMillis;
-    if (!recentMiss && review.due > now) return [];
-    const kind = recentMiss ? 'retry' : 'due';
-    const sourceDay = sprintDayByTitle.get(problem.title);
-    const reason = (recentMiss ? 'Recent miss' : 'Due review') + ' · Day ' + sourceDay + ' card';
-    const priority = recentMiss ? 3 + Math.min(evidence.recentMisses.get(problem.title) ?? 0, 2)
-      : review.rating === 'hard' ? 2 : 1;
-    return [{ problem, kind, reason, priority, due: review.due }];
-  }).sort((a, b) => b.priority - a.priority || a.due - b.due);
-
-  const newCards = day.cards.filter(problem => !reviews[problem.title])
-    .sort((a, b) => Number(evidence.covered.has(a.title)) - Number(evidence.covered.has(b.title)))
-    .map(problem => ({ problem, kind: 'new', reason: 'New for Day ' + day.number }));
-  const reserved = Math.min(3, newCards.length);
-  return [...overdue.slice(0, limit - reserved), ...newCards].slice(0, limit);
+    if (review?.rating === 'again' && now - review.updatedAt <= 2 * sprintDayMillis) {
+      return { problem, reason: 'Missed recently', priority: 3 };
+    }
+    if (review && review.due <= now) return { problem, reason: 'Due for spaced recall', priority: 2 };
+    if (weakPatterns.has(problem.pattern)) return { problem, reason: 'A pattern you’ve struggled with', priority: 1 };
+    return { problem, reason: '', priority: 0 };
+  }).sort((a, b) => b.priority - a.priority);
 }
 
 function sprintDrills(day, evidence) {
@@ -209,9 +200,9 @@ function buildSprintDay(dayNumber, progress, now = Date.now()) {
     covered: day.cards.length - remaining.length,
     totalCovered: problems.filter(problem => evidence.covered.has(problem.title)).length,
     remaining,
-    review: sprintReviewCards(day, evidence, progress.reviews, now),
+    review: sprintReviewCards(remaining, evidence, progress.reviews, now),
     drills: sprintDrills(day, evidence),
     mock: sprintMockCards(day, evidence, progress.reviews),
-    focus: signals.join(' ') || 'Start with recall, then code the anchor problems before opening the guided cards.'
+    focus: signals.join(' ') || 'Review the day’s flashcards, then try the anchor problems in Go.'
   };
 }

@@ -3,6 +3,7 @@ let cloudSync;
 let scopeGeneration = 0;
 const progress = new PracticeProgress(problems, concurrencyCards, { onChange: () => cloudSync?.schedule() });
 const problemMap = new Map(problems.map(problem => [problem.title, problem]));
+const questionNumber = new Map(problems.map((problem, index) => [problem.title, index + 1]));
 const concurrencyByTitle = new Map(concurrencyCards.map(card => [card.title, card]));
 const leetCodeCounts = new Intl.NumberFormat();
 const profileRefreshInterval = 60 * 60 * 1000;
@@ -35,8 +36,8 @@ const recallLabels = { again: 'Missed it', hard: 'Needed a hint', solid: 'Recall
 const recallDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const difficultyRank = { Easy: 0, Medium: 1, Hard: 2 };
 const sprintTasks = {
-  review: { label: 'Review batch', coding: false },
-  coverage: { label: 'Question coverage', coding: false },
+  review: { label: 'Day questions', coding: false },
+  revisit: { label: 'Question revisit', coding: false },
   anchors: { label: 'Go anchor problems', coding: true },
   drills: { label: 'Extra Go drills', coding: true },
   mock: { label: 'Mixed mock', coding: true }
@@ -45,6 +46,7 @@ const sprintSessionKey = 'recall-lab-sprint-session';
 const mockMinutes = 70;
 
 let session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
+let questionGridOpen = true;
 let sprintViewDay = progress.sprint?.day ?? 1;
 let mockClock;
 let pendingAttempt = null;
@@ -54,6 +56,14 @@ let deckHistory = new Map();
 
 function isPracticeQueue() {
   return session.mode === 'sprint' || session.mode === 'concurrency';
+}
+
+function isSprintReview() {
+  return session.mode === 'sprint' && session.task === 'review';
+}
+
+function currentStudyCard() {
+  return session.completed?.problem ?? session.cards[session.index];
 }
 
 function element(tag, text, className) {
@@ -356,6 +366,54 @@ function renderLibrary() {
   if (!rows.length) list.append(element('p', 'No matches. Try a different pattern or problem name.', 'muted'));
 }
 
+function renderQuestionTiles(container, questions, action, { currentTitle, pending } = {}) {
+  const labels = {
+    logged: 'Go solve logged',
+    unlogged: 'Solved on LeetCode, no Go solve logged',
+    unsolved: 'No solve recorded'
+  };
+  const logged = new Set(progress.attempts.filter(attempt => attempt.outcome !== 'stuck').map(attempt => attempt.title));
+  const attemptCounts = new Map();
+  for (const { title } of progress.attempts) attemptCounts.set(title, (attemptCounts.get(title) ?? 0) + 1);
+  const external = new Set(progress.solveHistory.map(row => row.title));
+  const legend = element('ul', undefined, 'question-grid-legend');
+  legend.setAttribute('aria-label', 'Question colors');
+  for (const [state, label] of Object.entries(labels)) {
+    const item = element('li');
+    const swatch = element('span', undefined, 'question-swatch');
+    swatch.dataset.solveState = state;
+    swatch.setAttribute('aria-hidden', 'true');
+    item.append(swatch, label);
+    legend.append(item);
+  }
+
+  const tiles = element('div', undefined, 'question-tiles');
+  for (const problem of questions) {
+    const state = logged.has(problem.title) ? 'logged' : external.has(problem.title) ? 'unlogged' : 'unsolved';
+    const button = element('button', questionNumber.get(problem.title), 'question-tile');
+    button.type = 'button';
+    button.dataset[action] = problem.title;
+    button.dataset.solveState = state;
+    const attempts = attemptCounts.get(problem.title);
+    const covered = pending && !pending.has(problem.title);
+    const status = [labels[state], attempts && quantity(attempts, 'Go attempt'), covered && 'Covered for this day'];
+    button.title = [problem.title, ...status.filter(Boolean)].join(' · ');
+    button.setAttribute('aria-label', button.title);
+    if (problem.title === currentTitle) button.setAttribute('aria-current', 'true');
+    if (covered) button.setAttribute('data-covered', '');
+    tiles.append(button);
+  }
+  container.replaceChildren(legend, tiles);
+}
+
+function renderQuestionBrowser() {
+  const pattern = byId('review-pattern').value;
+  const questions = patternMap.get(pattern) ?? problems;
+  byId('question-browser-count').textContent = quantity(questions.length, 'question');
+  const current = session.mode === 'browse' ? session.cards[session.index]?.title : undefined;
+  renderQuestionTiles(byId('question-browser-grid'), questions, 'deckQuestion', { currentTitle: current });
+}
+
 function sprintAnchorRows(day) {
   const start = progress.sprint?.startedAt ?? Infinity;
   const attempts = new Map();
@@ -392,6 +450,7 @@ function rememberPracticeSession() {
       reasons: [...session.reasons],
       retries: [...session.retries],
       index: session.index,
+      completed: session.completed ? { title: session.completed.problem.title, rated: session.completed.rated } : null,
       deadline: session.deadline
     }));
   } catch {
@@ -405,21 +464,25 @@ function restorePracticeSession() {
     if (!saved ||
         !Array.isArray(saved.titles) || !Array.isArray(saved.reasons) || !Array.isArray(saved.retries)) return;
     const mode = saved.mode ?? 'sprint';
-    if (mode === 'sprint' && (!progress.sprint || !Object.hasOwn(sprintTasks, saved.task) || !sprintDays[saved.day - 1])) return;
+    const task = mode === 'sprint' && saved.task === 'coverage' ? 'review' : saved.task;
+    if (mode === 'sprint' && (!progress.sprint || !Object.hasOwn(sprintTasks, task) || !sprintDays[saved.day - 1])) return;
     if (mode === 'concurrency' && !['review', 'drills'].includes(saved.task)) return;
     if (mode !== 'sprint' && mode !== 'concurrency') return;
     const catalog = mode === 'concurrency' ? concurrencyByTitle : problemMap;
     const cards = saved.titles.map(title => catalog.get(title)).filter(Boolean);
+    const completed = catalog.get(saved.completed?.title);
     session = {
       mode,
-      task: saved.task,
+      task,
       day: saved.day,
       cards,
       reasons: new Map(saved.reasons),
       retries: new Set(saved.retries),
       index: Number.isInteger(saved.index) && saved.index >= 0 && saved.index < cards.length ? saved.index : 0,
+      completed: completed ? { problem: completed, rated: saved.completed.rated === true } : null,
       deadline: Number.isFinite(saved.deadline) ? saved.deadline : null
     };
+    refreshSprintReviewSession();
   } catch {
     // A malformed queue does not block the saved plan from loading.
   }
@@ -443,44 +506,31 @@ function renderMockClock() {
   tick();
 }
 
-function renderSprintFlashcards(day, review, remaining, resumed) {
-  const cards = resumed
-    ? session.cards.map(problem => ({ problem, reason: session.reasons.get(problem.title) ?? '' }))
-    : review;
-  const counts = { new: 0, due: 0, retry: 0 };
-  for (const card of review) counts[card.kind]++;
-  const labels = [
-    counts.new && counts.new + ' new for Day ' + day.number,
-    counts.due && quantity(counts.due, 'due review'),
-    counts.retry && counts.retry + (counts.retry === 1 ? ' retry' : ' retries')
-  ].filter(Boolean);
-  byId('sprint-review-count').textContent = resumed ? quantity(cards.length, 'card') + ' left in this review batch'
-    : labels.length ? 'This batch · ' + labels.join(' · ') : 'Caught up';
-  byId('sprint-review-intro').textContent = cards.length
-    ? 'Review sets mix new cards for this day with due reviews and recent misses from any day.'
-    : 'There are no cards queued for recall right now.';
-  byId('sprint-review-cards').replaceChildren(...cards.map(({ problem, reason }) =>
-    sprintProblemRow(problem.title, reason)));
-
-  const notCovered = new Set(remaining);
-  byId('sprint-day-card-count').textContent = 'All ' + day.cards.length + ' Day ' + day.number + ' questions';
-  byId('sprint-day-cards').replaceChildren(...day.cards.map(problem =>
-    sprintProblemRow(problem.title, problem.pattern + (notCovered.has(problem) ? '' : ' · Covered'))));
+function refreshSprintReviewSession() {
+  if (!isSprintReview()) return false;
+  const current = session.cards[session.index];
+  const { review } = buildSprintDay(session.day, progress);
+  const cards = review.map(entry => entry.problem);
+  const changed = cards.length !== session.cards.length || cards.some((card, index) => card !== session.cards[index]);
+  session.cards = cards;
+  session.reasons = new Map(review.map(({ problem, reason }) => [problem.title, reason]));
+  session.index = Math.max(0, cards.indexOf(current));
+  return changed;
 }
 
 function renderSprint() {
   const model = buildSprintDay(sprintViewDay, progress);
-  const { day, totalCovered, covered, remaining, review, drills, mock, focus } = model;
+  const { day, totalCovered, covered, review, drills, mock, focus } = model;
   const anchors = sprintAnchorRows(day);
   const anchorAttempts = anchors.filter(row => row.attempt).length;
   const finalDay = day.number === sprintDays.length;
   const mockInProgress = isMockOpen();
-  const currentTask = session.mode === 'sprint' && session.day === day.number && session.cards.length
+  const activeCount = isSprintReview() ? review.length : session.cards.length;
+  const currentTask = session.mode === 'sprint' && session.day === day.number && activeCount
     ? session.task : null;
   const tasks = [
-    { key: 'review', pending: review.length, start: 'Start review batch', resume: 'Resume review batch' },
+    { key: 'review', pending: review.length, start: 'Review remaining questions', resume: 'Resume day review' },
     { key: 'anchors', pending: anchors.length - anchorAttempts, start: 'Code anchor problems', resume: 'Resume Go anchors' },
-    { key: 'coverage', pending: remaining.length, start: 'Cover remaining questions', resume: 'Resume question coverage' },
     { key: 'mock', pending: finalDay && (mockInProgress || mock.length === 2), start: 'Start timed mock', resume: 'Resume timed mock' },
     { key: 'drills', pending: false, resume: 'Resume Go drills' }
   ];
@@ -492,12 +542,11 @@ function renderSprint() {
   byId('sprint-total-bar').value = totalCovered;
   byId('sprint-day-number').textContent = 'Day ' + day.number + ' of ' + sprintDays.length;
   byId('sprint-day-title').textContent = day.title;
-  byId('sprint-day-count').textContent = 'Day coverage · ' + covered + ' of ' + day.cards.length + ' assigned questions covered';
+  byId('sprint-day-count').textContent = covered + ' of ' + day.cards.length + ' covered · ' + review.length + ' left';
   byId('sprint-focus').textContent = focus;
-  renderSprintFlashcards(day, review, remaining, currentTask === 'review');
-  byId('sprint-coverage-count').textContent = remaining.length ? quantity(remaining.length, 'question') + ' left' : 'Covered for today';
-  document.querySelector('.sprint-steps [data-sprint-run="coverage"]').textContent =
-    'Cover all ' + remaining.length + ' remaining';
+  renderQuestionTiles(byId('sprint-question-grid'), day.cards, 'dayQuestion', {
+    pending: new Set(review.map(({ problem }) => problem.title))
+  });
   byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
   byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
   byId('sprint-mock').hidden = !finalDay;
@@ -519,7 +568,6 @@ function renderSprint() {
 
   const counts = {
     review: review.length,
-    coverage: remaining.length,
     anchors: anchors.length,
     drills: drills.length,
     mock: mockInProgress || mock.length === 2 ? 1 : 0
@@ -551,9 +599,12 @@ function selectSprintDay(day, start = false) {
 }
 
 function openSprintSession(task) {
-  if (session.mode === 'sprint' && session.day === sprintViewDay && session.task === task && session.cards.length) {
-    showReview();
-    return;
+  if (session.mode === 'sprint' && session.day === sprintViewDay && session.task === task) {
+    if (refreshSprintReviewSession()) renderCard();
+    if (session.cards.length) {
+      showReview();
+      return;
+    }
   }
   if (!progress.sprint && !selectSprintDay(sprintViewDay, true)) return;
   const model = buildSprintDay(sprintViewDay, progress);
@@ -561,7 +612,6 @@ function openSprintSession(task) {
   const unfinished = anchors.filter(row => !row.attempt);
   const entries = {
     review: model.review,
-    coverage: model.remaining.map(problem => ({ problem })),
     anchors: (unfinished.length ? unfinished : anchors).map(({ problem }) => ({ problem })),
     drills: model.drills,
     mock: model.mock.map(problem => ({ problem }))
@@ -573,8 +623,20 @@ function openSprintSession(task) {
   openPracticeSession('sprint', task, entries, model.day.number);
 }
 
-function openPracticeSession(mode, task, entries, day = null) {
+function openSprintQuestion(title) {
+  const day = sprintDays[sprintViewDay - 1];
+  const problem = day?.cards.find(card => card.title === title);
+  if (!problem) return;
+  if (!progress.sprint && !selectSprintDay(sprintViewDay, true)) return;
+  const { review } = buildSprintDay(sprintViewDay, progress);
+  if (review.some(entry => entry.problem === problem)) {
+    openPracticeSession('sprint', 'review', review, day.number, title);
+  } else openPracticeSession('sprint', 'revisit', [{ problem }], day.number);
+}
+
+function openPracticeSession(mode, task, entries, day = null, title = null) {
   if (!entries.length) return;
+  questionGridOpen = false;
   session = {
     mode,
     task,
@@ -582,7 +644,7 @@ function openPracticeSession(mode, task, entries, day = null) {
     cards: entries.map(entry => entry.problem),
     reasons: new Map(entries.map(({ problem, reason }) => [problem.title, reason])),
     retries: new Set(),
-    index: 0,
+    index: Math.max(0, entries.findIndex(entry => entry.problem.title === title)),
     deadline: task === 'mock' ? Date.now() + mockMinutes * 60_000 : null
   };
   byId('review-pattern').value = '';
@@ -642,7 +704,10 @@ function setPage() {
     updateDashboard();
     renderLibrary();
   }
-  if (page === 'review') renderCardProgress();
+  if (page === 'review') {
+    if (questionGridOpen) renderQuestionBrowser();
+    else renderCardProgress();
+  }
   if (changed && activePage) {
     notice('');
     reviewFeedback();
@@ -652,7 +717,11 @@ function setPage() {
   activePage = page;
 }
 
-function showReview() {
+function showReview(showGrid = false) {
+  if (questionGridOpen !== showGrid) {
+    questionGridOpen = showGrid;
+    renderCard();
+  }
   if (location.hash !== '#review') {
     history.pushState(null, '', '#review');
     setPage();
@@ -661,10 +730,16 @@ function showReview() {
   }
 }
 
+function browseQuestions() {
+  showReview(true);
+  byId('question-browser-title').focus({ preventScroll: true });
+}
+
 function reviewPlan(pattern) {
-  const ready = progress.dueCards().filter(card => !pattern || card.pattern === pattern);
-  const due = ready.filter(card => Object.hasOwn(progress.reviews, card.title));
-  const newCards = ready.filter(card => !Object.hasOwn(progress.reviews, card.title));
+  const schedules = progress.recallSchedules();
+  const ready = progress.dueCards(schedules).filter(card => !pattern || card.pattern === pattern);
+  const due = ready.filter(card => schedules.has(card.title));
+  const newCards = ready.filter(card => !schedules.has(card.title));
   const patterns = new Set();
   const firstOfEachPattern = newCards.filter(card => {
     if (patterns.has(card.pattern)) return false;
@@ -677,6 +752,7 @@ function reviewPlan(pattern) {
 }
 
 function studyPattern(pattern, title, mode = 'browse') {
+  questionGridOpen = false;
   const cards = pattern ? patternMap.get(pattern) : problems;
   let queue = mode === 'due' ? reviewPlan(pattern).cards : cards;
   const first = mode === 'due' && title ? cards.find(card => card.title === title) : null;
@@ -707,7 +783,8 @@ function reveal(open) {
   byId('reveal').setAttribute('aria-expanded', String(open));
   byId('card-hint').hidden = open || session.task === 'mock';
   if (open) showHint(false);
-  byId('review-ratings').hidden = !open || Boolean(isPracticeQueue() && sprintTasks[session.task].coding);
+  byId('review-ratings').hidden = !open || Boolean(session.completed?.rated) ||
+    Boolean(isPracticeQueue() && sprintTasks[session.task].coding);
 }
 
 function renderCardProgress() {
@@ -717,12 +794,13 @@ function renderCardProgress() {
     const { day, covered } = buildSprintDay(session.day, progress);
     coverage.textContent = 'Day coverage · ' + covered + ' of ' + day.cards.length + ' covered';
   }
-  const problem = session.cards[session.index];
+  const problem = currentStudyCard();
   if (!problem) return;
 
-  const review = progress.reviews[problem.title];
+  const review = progress.recallSchedules().get(problem.title);
   const recall = byId('recall-status');
-  recall.textContent = review ? recallLabels[review.rating] + ' · ' : 'Not rated yet';
+  recall.textContent = !review ? 'Not rated yet'
+    : (review.source === 'attempt' ? 'Scheduled from Go attempt' : recallLabels[review.rating]) + ' · ';
   if (review) {
     if (review.due <= Date.now()) recall.append('Due now');
     else {
@@ -749,7 +827,8 @@ function renderCard(focus = false) {
   reviewFeedback();
   rememberPracticeSession();
   renderMockClock();
-  const problem = session.cards[session.index];
+  const problem = currentStudyCard();
+  const keepAnswer = session.completed && byId('card-title').textContent === problem.title && !byId('answer').hidden;
   const concurrency = session.mode === 'concurrency';
   const task = isPracticeQueue() ? sprintTasks[session.task] : null;
   const taskLabel = concurrency ? (task.coding ? 'Concurrency drills' : 'Concurrency review') : task?.label;
@@ -758,10 +837,15 @@ function renderCard(focus = false) {
   backLink.href = concurrency ? '#concurrency' : '#sprint';
   backLink.textContent = '← ' + backText;
   byId('neetcode-review-tools').hidden = concurrency;
-  byId('review-sprint-bar').hidden = !task;
+  byId('review-sprint-bar').hidden = questionGridOpen || !task;
   byId('review-sprint-info').textContent = concurrency ? taskLabel : task ? 'Day ' + session.day + ' · ' + taskLabel : '';
-  byId('study').hidden = !problem;
-  byId('empty-study').hidden = Boolean(problem);
+  byId('question-browser').hidden = !questionGridOpen;
+  byId('study').hidden = questionGridOpen || !problem;
+  byId('empty-study').hidden = questionGridOpen || Boolean(problem);
+  if (questionGridOpen) {
+    renderQuestionBrowser();
+    return;
+  }
   renderCardProgress();
 
   if (!problem) {
@@ -779,7 +863,7 @@ function renderCard(focus = false) {
   const card = concurrency ? null : flashcardDetails[problem.slug];
   byId('card-counter').textContent = task || session.mode === 'due'
     ? quantity(session.cards.length, task?.coding ? 'problem' : 'card') +
-      (session.mode === 'sprint' && session.task === 'review' ? ' left in this review batch' : ' left in this set')
+      (isSprintReview() ? ' left for Day ' + session.day : ' left in this set')
     : 'Card ' + (session.index + 1) + ' of ' + session.cards.length;
   byId('front-copy').textContent = concurrency ? problem.prompt : card.prompt;
   byId('card-sample').hidden = !card;
@@ -819,15 +903,26 @@ function renderCard(focus = false) {
   byId('answer-go').textContent = guide.go;
   byId('go-details').open = false;
   byId('previous').disabled = session.index === 0;
-  byId('next').disabled = session.index >= session.cards.length - 1;
+  byId('next').parentElement.classList.toggle('study-nav-complete', Boolean(session.completed));
+  const canContinue = session.completed && (session.mode === 'due' || isPracticeQueue());
+  byId('next').disabled = !canContinue && session.index >= session.cards.length - 1;
+  byId('next').textContent = canContinue && !session.cards.length ? 'Finish set' : 'Next →';
   showHint(false);
-  reveal(false);
+  reveal(Boolean(keepAnswer));
   if (focus) byId('card-title').focus();
 }
 
 function moveCard(offset) {
+  if (session.completed && (session.mode === 'due' || isPracticeQueue())) {
+    if (offset < 0 && session.index === 0) return;
+    session.completed = null;
+    if (offset < 0) session.index--;
+    renderCard(true);
+    return;
+  }
   const index = session.index + offset;
   if (index < 0 || index >= session.cards.length) return;
+  session.completed = null;
   session.index = index;
   renderCard(true);
 }
@@ -844,18 +939,25 @@ function advanceQueuedCard(retry = false) {
   return false;
 }
 
+function finishStudyCard(problem, { rated = false, retry = false } = {}) {
+  const previous = session.completed;
+  let willRetry = false;
+  if (isSprintReview()) refreshSprintReviewSession();
+  else if (!previous && (session.mode === 'due' || isPracticeQueue())) willRetry = advanceQueuedCard(retry);
+  session.completed = { problem, rated: rated || Boolean(previous?.rated) };
+  renderCard(true);
+  updateDashboard();
+  return willRetry;
+}
+
 function rateCard(rating) {
-  const problem = session.cards[session.index];
+  const problem = currentStudyCard();
   try {
     const review = progress.rate(problem.title, rating);
-    let retry = false;
-    if (session.mode === 'due' || isPracticeQueue()) {
-      retry = advanceQueuedCard((session.mode === 'due' || session.task === 'review') && rating === 'again');
-    } else if (session.index < session.cards.length - 1) {
-      session.index++;
-    }
-    renderCard(true);
-    updateDashboard();
+    const retry = finishStudyCard(problem, {
+      rated: true,
+      retry: (session.mode === 'due' || session.task === 'review') && rating === 'again'
+    });
     reviewFeedback('Recall saved for ' + problem.title + '. ' + (retry
       ? 'Try it again later in this set.'
       : 'Next review ' + recallDate.format(review.due) + '.'));
@@ -913,7 +1015,12 @@ function renderMergedProgress(changes) {
   if (activePage === 'patterns') renderLibrary();
   if (activePage === 'sprint') renderSprint();
   if (activePage === 'concurrency') renderConcurrency();
-  if (activePage === 'review') renderCardProgress();
+  if (activePage === 'review') {
+    const dayQueueChanged = refreshSprintReviewSession();
+    if (questionGridOpen) renderQuestionBrowser();
+    else if (dayQueueChanged) renderCard();
+    else renderCardProgress();
+  }
 }
 
 function renderProgressScope() {
@@ -939,6 +1046,7 @@ function renderProgressScope() {
   session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
   byId('review-pattern').value = '';
   restorePracticeSession();
+  if (activePage === 'review' && isPracticeQueue()) questionGridOpen = false;
   renderCard();
   renderMergedProgress();
 }
@@ -1282,6 +1390,11 @@ document.addEventListener('click', event => {
     else studyPattern('', null, 'due');
   } else if (button.dataset.drillPattern) {
     studyPattern(button.dataset.drillPattern, button.dataset.startProblem, 'due');
+  } else if (button.dataset.deckQuestion) {
+    studyPattern(byId('review-pattern').value, button.dataset.deckQuestion);
+    byId('card-title').focus({ preventScroll: true });
+  } else if (button.dataset.dayQuestion) {
+    openSprintQuestion(button.dataset.dayQuestion);
   } else if (button.dataset.action === 'review-due') {
     studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due');
   } else if (button.dataset.problem) {
@@ -1302,11 +1415,14 @@ byId('start-sprint').addEventListener('click', event => {
   }
 });
 byId('library-search').addEventListener('input', renderLibrary);
-byId('review-pattern').addEventListener('change', event => studyPattern(event.target.value));
-byId('browse').addEventListener('click', () => studyPattern(byId('review-pattern').value));
+byId('review-pattern').addEventListener('change', () => {
+  if (questionGridOpen) renderQuestionBrowser();
+  else browseQuestions();
+});
+byId('browse').addEventListener('click', browseQuestions);
 byId('empty-action').addEventListener('click', () => {
   if (isPracticeQueue()) location.hash = session.mode;
-  else studyPattern(byId('review-pattern').value);
+  else browseQuestions();
 });
 byId('previous').addEventListener('click', () => moveCard(-1));
 byId('next').addEventListener('click', () => moveCard(1));
@@ -1323,7 +1439,7 @@ byId('progress-file').addEventListener('change', event => {
 const dialog = byId('attempt-dialog');
 const attemptForm = byId('attempt-form');
 byId('log').addEventListener('click', () => {
-  pendingAttempt = session.cards[session.index];
+  pendingAttempt = currentStudyCard();
   attemptForm.reset();
   byId('attempt-error').hidden = true;
   byId('attempt-problem').textContent = pendingAttempt.title;
@@ -1339,19 +1455,18 @@ attemptForm.addEventListener('submit', event => {
   const fields = new FormData(attemptForm);
   const minutes = fields.get('minutes');
   try {
-    const title = pendingAttempt.title;
+    const problem = pendingAttempt;
+    const { title } = problem;
     progress.logAttempt(title, {
       outcome: fields.get('outcome'),
       minutes: minutes === '' ? null : Number(minutes),
       explained: fields.has('explained')
     });
     dialog.close();
-    if (isPracticeQueue()) {
-      advanceQueuedCard();
-      renderCard(true);
-    } else renderCardProgress();
-    updateDashboard();
-    reviewFeedback('Go attempt saved for ' + title + '.');
+    finishStudyCard(problem);
+    const { due } = progress.recallSchedules().get(title);
+    const schedule = due <= Date.now() ? 'Recall is due now.' : 'Next recall ' + recallDate.format(due) + '.';
+    reviewFeedback('Go attempt saved for ' + title + '. ' + schedule);
   } catch (error) {
     byId('attempt-error').textContent = error.message;
     byId('attempt-error').hidden = false;
@@ -1359,7 +1474,7 @@ attemptForm.addEventListener('submit', event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (activePage !== 'review' || dialog.open || historyDialog.open || cloudDialog.open || !session.cards.length ||
+  if (activePage !== 'review' || questionGridOpen || dialog.open || historyDialog.open || cloudDialog.open || !currentStudyCard() ||
       event.target.closest('button, a, input, select, summary, textarea') ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.key === 'ArrowLeft') moveCard(-1);
@@ -1378,6 +1493,7 @@ if (progress.leetcodeProfile) {
 }
 updateProfileButton();
 restorePracticeSession();
+if (isPracticeQueue()) questionGridOpen = false;
 renderCard();
 setPage();
 restoreCloudProgress();

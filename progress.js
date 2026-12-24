@@ -5,9 +5,11 @@ class PracticeProgress {
   static #storageKey = 'recall-lab-progress-v4-tracks';
   static #version = 4;
   static #day = 86_400_000;
+  static #maxTimestamp = 8_640_000_000_000_000;
   static #ratings = new Set(['again', 'hard', 'solid']);
   static #ratingPriority = { again: 0, hard: 1, solid: 2 };
   static #outcomes = new Set(['solo', 'hinted', 'stuck']);
+  static #attemptRecallDays = { stuck: 1, hinted: 3, solo: 7 };
   static #starMapGroups = [
     ['Foundations', [
       'Hash map / set', 'Prefix and suffix', 'String encoding', 'Two pointers',
@@ -66,11 +68,38 @@ class PracticeProgress {
     return true;
   }
 
-  dueCards() {
+  recallSchedules() {
+    const schedules = new Map(Object.entries(this.reviews).map(([title, review]) =>
+      [title, { ...review, source: 'recall' }]));
+    const latestAttempts = new Map();
+    for (const attempt of this.attempts) {
+      if (schedules.has(attempt.title)) continue;
+      const previous = latestAttempts.get(attempt.title);
+      if (!previous || PracticeProgress.#compareAttempts(attempt, previous) > 0) {
+        latestAttempts.set(attempt.title, attempt);
+      }
+    }
+    for (const [title, attempt] of latestAttempts) {
+      schedules.set(title, PracticeProgress.#attemptSchedule(attempt));
+    }
+    return schedules;
+  }
+
+  static #attemptSchedule({ at, outcome }) {
+    const days = PracticeProgress.#attemptRecallDays[outcome];
+    return {
+      due: Math.min(PracticeProgress.#maxTimestamp, at + days * PracticeProgress.#day),
+      days,
+      updatedAt: at,
+      source: 'attempt'
+    };
+  }
+
+  dueCards(schedules = this.recallSchedules()) {
     const now = Date.now();
-    const due = problem => this.reviews[problem.title]?.due ?? Number.MAX_SAFE_INTEGER;
+    const due = problem => schedules.get(problem.title)?.due ?? Number.MAX_SAFE_INTEGER;
     return this.problems
-      .filter(problem => !Object.hasOwn(this.reviews, problem.title) || due(problem) <= now)
+      .filter(problem => !schedules.has(problem.title) || due(problem) <= now)
       .sort((left, right) => due(left) - due(right));
   }
 
@@ -83,7 +112,9 @@ class PracticeProgress {
       const state = states.get(attempt.title);
       if (!state) continue;
       if (attempt.outcome === 'solo') state.solved = true;
-      if (!state.latestAttempt || attempt.at >= state.latestAttempt.at) state.latestAttempt = attempt;
+      if (!state.latestAttempt || PracticeProgress.#compareAttempts(attempt, state.latestAttempt) > 0) {
+        state.latestAttempt = attempt;
+      }
     }
 
     let reviewed = 0;
@@ -92,19 +123,20 @@ class PracticeProgress {
     const candidates = [];
     for (const problem of this.extraProblems) {
       const state = states.get(problem.title);
-      const { review } = state;
+      const { review, latestAttempt } = state;
+      const schedule = review ?? (latestAttempt ? PracticeProgress.#attemptSchedule(latestAttempt) : null);
       if (state.reviewed) reviewed++;
       if (state.solved) solved++;
 
-      const dueNow = !review || review.due <= now;
+      const dueNow = !schedule || schedule.due <= now;
       const recentMiss = review?.rating === 'again' && now - review.updatedAt <= 2 * PracticeProgress.#day;
       if (dueNow) due++;
       if (!dueNow && !recentMiss) continue;
 
-      const priority = recentMiss ? 0 : review ? 1 : 2;
+      const priority = recentMiss ? 0 : schedule ? 1 : 2;
       const reason = recentMiss ? 'Missed recently. Try explaining the approach again.'
-        : review ? 'Spaced review is due.' : 'New concurrency card.';
-      candidates.push({ problem, reason, priority, dueAt: review?.due ?? Infinity });
+        : schedule ? 'Spaced review is due.' : 'New concurrency card.';
+      candidates.push({ problem, reason, priority, dueAt: schedule?.due ?? Infinity });
     }
 
     const review = candidates
@@ -679,6 +711,10 @@ class PracticeProgress {
     ).join('');
   }
 
+  static #compareAttempts(left, right) {
+    return left.at - right.at || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+  }
+
   static #compareReviews(left, right) {
     return left.updatedAt - right.updatedAt || right.due - left.due ||
       PracticeProgress.#ratingPriority[right.rating] - PracticeProgress.#ratingPriority[left.rating] ||
@@ -690,6 +726,6 @@ class PracticeProgress {
   }
 
   static #isTimestamp(value) {
-    return Number.isSafeInteger(value) && value >= 0 && value <= 8_640_000_000_000_000;
+    return Number.isSafeInteger(value) && value >= 0 && value <= PracticeProgress.#maxTimestamp;
   }
 }
