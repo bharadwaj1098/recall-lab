@@ -109,12 +109,13 @@ function svgElement(tag, attributes, text) {
 function renderStarMap(groups) {
   const center = { x: 200, y: 136 };
   const radius = 90;
+  const showLeetCode = progress.storageScope !== null;
   const axes = groups.map((group, index) => {
     const angle = -Math.PI / 2 + index * 2 * Math.PI / groups.length;
     return {
       ...group,
       percentage: group.total ? group.independent / group.total * 100 : 0,
-      historyPercentage: group.total ? (group.historical ?? 0) / group.total * 100 : 0,
+      historyPercentage: showLeetCode && group.total ? group.historical / group.total * 100 : 0,
       dx: Math.cos(angle),
       dy: Math.sin(angle)
     };
@@ -272,7 +273,7 @@ function renderStarDrills(metrics) {
 
 function updateDashboard() {
   dashboardMetrics = progress.metrics();
-  const solveHistory = progress.solveHistory;
+  const solveHistory = progress.storageScope === null ? [] : progress.solveHistory;
   deckHistory = new Map(solveHistory.filter(entry => problemMap.has(entry.title)).map(entry => [entry.title, entry]));
   const metrics = dashboardMetrics;
   const score = Math.round(readinessMeasures.reduce((sum, measure) =>
@@ -1056,7 +1057,7 @@ function backupStatus(message, error = false) {
 function renderMergedProgress(changes) {
   sprintViewDay = progress.sprint?.day ?? sprintViewDay;
   updateDashboard();
-  if (progress.leetcodeProfile && (!changes || changes.profile)) {
+  if (progress.storageScope !== null && progress.leetcodeProfile && (!changes || changes.profile)) {
     if (document.activeElement !== byId('leetcode-username')) {
       byId('leetcode-username').value = progress.leetcodeProfile.username;
     }
@@ -1083,7 +1084,7 @@ function renderProgressScope() {
   if (historyDialog.open) historyDialog.close();
   historyForm.reset();
   byId('library-search').value = '';
-  byId('leetcode-username').value = progress.leetcodeProfile?.username ?? '';
+  byId('leetcode-username').value = progress.storageScope === null ? '' : progress.leetcodeProfile?.username ?? '';
   byId('profile-summary').hidden = true;
   byId('profile-summary').replaceChildren();
   byId('analyze-profile').disabled = false;
@@ -1143,6 +1144,12 @@ function renderCloudStatus({ state, message, account, connected }) {
   sidebarAccount.hidden = !account;
   sidebarAccount.textContent = account ? '@' + account.login : '';
   sidebarAccount.title = sidebarAccount.textContent;
+
+  const profileEnabled = cloudSync.hasVerifiedAccount;
+  byId('profile-tools').hidden = !profileEnabled;
+  byId('profile-description').textContent = profileEnabled
+    ? 'Save your username once to sync recent accepted solves to your star map.'
+    : 'Sign in with GitHub to sync your LeetCode solves and see them on your star map.';
 
   renderStarSync(state, account);
   const caption = byId('storage-caption');
@@ -1256,6 +1263,7 @@ function renderSolveCheck() {
 }
 
 async function refreshLeetCodeSolves(minAge = solveCheckInterval) {
+  if (!cloudSync.hasVerifiedAccount) return;
   const profile = progress.leetcodeProfile;
   if (!profile || navigator.onLine === false || document.visibilityState !== 'visible') return;
   const key = solveCheckKey(profile);
@@ -1330,6 +1338,7 @@ function updateProfileButton() {
 }
 
 async function loadProfile(username, { refreshing, manual = false } = {}) {
+  if (!cloudSync.hasVerifiedAccount) return;
   const button = byId('analyze-profile');
   const input = byId('leetcode-username');
   const request = { manual };
@@ -1361,6 +1370,7 @@ async function loadProfile(username, { refreshing, manual = false } = {}) {
 }
 
 function refreshSavedProfile() {
+  if (!cloudSync.hasVerifiedAccount) return;
   const profile = progress.leetcodeProfile;
   if (!profile || profileRequest || navigator.onLine === false || document.visibilityState !== 'visible') return;
   const now = Date.now();
@@ -1384,6 +1394,7 @@ byId('profile-form').addEventListener('submit', event => {
 const historyDialog = byId('history-dialog');
 const historyForm = byId('history-form');
 byId('open-history').addEventListener('click', () => {
+  if (!cloudSync.hasVerifiedAccount) return;
   historyForm.reset();
   historyForm.querySelector('[type=submit]').disabled = false;
   byId('history-error').hidden = true;
@@ -1392,6 +1403,7 @@ byId('open-history').addEventListener('click', () => {
 byId('cancel-history').addEventListener('click', () => historyDialog.close());
 historyForm.addEventListener('submit', async event => {
   event.preventDefault();
+  if (!cloudSync.hasVerifiedAccount) return;
   const generation = scopeGeneration;
   const button = event.submitter;
   const fields = new FormData(historyForm);
@@ -1399,7 +1411,7 @@ historyForm.addEventListener('submit', async event => {
   if (button) button.disabled = true;
   try {
     const text = file ? await file.text() : String(fields.get('history'));
-    if (generation !== scopeGeneration) return;
+    if (generation !== scopeGeneration || !cloudSync.hasVerifiedAccount) return;
     const changes = progress.importAtlasHistory(parseAtlasHistory(text));
     updateDashboard();
     historyDialog.close();
@@ -1539,10 +1551,6 @@ document.addEventListener('keydown', event => {
 
 window.addEventListener('hashchange', setPage);
 updateDashboard();
-if (progress.leetcodeProfile) {
-  byId('leetcode-username').value = progress.leetcodeProfile.username;
-  renderProfile();
-}
 updateProfileButton();
 restorePracticeSession();
 if (isPracticeQueue()) questionGridOpen = false;

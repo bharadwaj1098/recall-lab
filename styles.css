@@ -115,8 +115,8 @@ h3 { font-size: 16px; line-height: 1.25; }
 .profile-totals dt { color: var(--muted); font-size: 12px; }
 .profile-totals dd { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .profile-topics { font-size: 13px; }
-.profile-panel > .profile-topics { margin-top: 12px; }
-.profile-panel > .profile-topics p { margin: 6px 0; }
+#profile-tools > .profile-topics { margin-top: 12px; }
+#profile-tools > .profile-topics p { margin: 6px 0; }
 .profile-topics dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 15px; margin-top: 8px; }
 .profile-topics dl > div { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
 .profile-topics dd { font-variant-numeric: tabular-nums; color: var(--blue); }

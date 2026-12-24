@@ -17,6 +17,10 @@ class RecallProgressSync {
     this.onScopeChange = onScopeChange;
   }
 
+  get hasVerifiedAccount() {
+    return this.#connected && this.#account !== null && this.progress.storageScope === this.#scopeFor(this.#account);
+  }
+
   async initialize() {
     if (this.#paused) return;
 
