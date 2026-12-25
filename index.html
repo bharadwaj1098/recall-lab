@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111d2b">
+  <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=leetcode-sign-in-13">
+  <link rel="stylesheet" href="./styles.css?v=day-board-14">
   <script defer src="./catalog.js?v=practice-design-7"></script>
   <script defer src="./flashcards.js?v=practice-design-7"></script>
   <script defer src="./concurrency.js"></script>
@@ -14,9 +14,9 @@
   <script defer src="./sprint.js?v=question-grid-10"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-solves-3"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
-  <script defer src="./cloud-store.js?v=account-sync-1"></script>
+  <script defer src="./cloud-store.js?v=day-board-14"></script>
   <script defer src="./cloud-sync.js?v=leetcode-sign-in-13"></script>
-  <script defer src="./app.js?v=leetcode-sign-in-13"></script>
+  <script defer src="./app.js?v=day-board-14"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -38,6 +38,7 @@
         <button id="cloud-sign-in" type="button" aria-label="Sign in with GitHub" title="Sign in with GitHub" hidden>Sign in</button>
         <button id="cloud-sign-out" type="button" hidden>Sign out</button>
       </div>
+      <p class="learner-count" id="studying-count" title="Signed-in learners who opened or used a flashcard or drill" hidden></p>
     </div>
   </aside>
 
@@ -158,20 +159,44 @@
         <div>
           <p class="kicker" id="sprint-day-number"></p>
           <h2 id="sprint-day-title" tabindex="-1"></h2>
-          <p class="sprint-day-count" id="sprint-day-count"></p>
         </div>
-        <button class="button primary" type="button" id="start-sprint" hidden></button>
+        <div class="sprint-day-actions">
+          <div class="sprint-day-coverage">
+            <p class="sprint-day-count" id="sprint-day-count"></p>
+            <progress id="sprint-day-bar" value="0" max="1" aria-label="Questions covered for this day"></progress>
+          </div>
+          <button class="button primary" type="button" id="start-sprint" hidden></button>
+        </div>
       </header>
 
       <div class="sprint-layout">
         <article class="panel sprint-questions" aria-labelledby="sprint-questions-title">
-          <h3 id="sprint-questions-title">Questions</h3>
+          <div class="sprint-questions-title-row">
+            <h3 id="sprint-questions-title">Questions by pattern</h3>
+            <span class="muted">Choose a question</span>
+          </div>
+          <div id="sprint-question-grid"></div>
           <p class="muted" id="sprint-coverage-note" hidden>A check mark means you rated recall or logged a Go attempt during the plan.</p>
           <button class="button secondary" type="button" data-sprint-run="review">Review remaining questions</button>
-          <div id="sprint-question-grid"></div>
         </article>
 
         <div class="sprint-plan-sidebar">
+          <article class="panel sprint-question-detail" id="sprint-question-detail" aria-labelledby="sprint-question-title">
+            <div aria-live="polite" aria-atomic="true">
+              <div class="sprint-question-detail-top">
+                <span id="sprint-question-number"></span>
+                <span class="sprint-question-status" id="sprint-question-status" hidden></span>
+              </div>
+              <h3 id="sprint-question-title"></h3>
+              <p class="sprint-question-meta" id="sprint-question-meta"></p>
+              <p class="sprint-question-cue" id="sprint-question-prompt"></p>
+            </div>
+            <div class="sprint-question-actions">
+              <button class="button secondary" id="sprint-question-open" type="button">Open flashcard</button>
+              <a class="text-link" id="sprint-question-leetcode" target="_blank" rel="noopener noreferrer">LeetCode ↗</a>
+            </div>
+          </article>
+
           <details class="panel sprint-options">
             <summary>Drills</summary>
             <p class="muted" id="sprint-focus"></p>

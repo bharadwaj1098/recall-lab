@@ -12,6 +12,8 @@ const solveReturnInterval = 60 * 1000;
 let profileRequest = null;
 let profileRefreshAttempt = null;
 let solveCheck = null;
+let lastStudyReportAt = -Infinity;
+let studyCountRequest = 0;
 const patternMap = new Map();
 
 for (const problem of problems) {
@@ -48,6 +50,7 @@ const mockMinutes = 70;
 let session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
 let questionGridOpen = true;
 let sprintViewDay = progress.sprint?.day ?? 1;
+let sprintQuestionTitle = null;
 let mockClock;
 let pendingAttempt = null;
 let activePage = null;
@@ -367,51 +370,83 @@ function renderLibrary() {
   if (!rows.length) list.append(element('p', 'No matches. Try a different pattern or problem name.', 'muted'));
 }
 
-function renderQuestionTiles(container, questions, action, { currentTitle, pending } = {}) {
-  const showProgress = progress.storageScope !== null;
-  const tiles = element('div', undefined, 'question-tiles');
-  if (!showProgress) {
-    for (const problem of questions) tiles.append(questionTile(problem, action));
-    container.replaceChildren(tiles);
-    if (cloudStore.configured) container.prepend(element('p', 'Sign in to see solve status.', 'question-grid-note'));
-    return;
-  }
+const deckSolveLabels = {
+  logged: 'Go solve logged',
+  unlogged: 'Solved on LeetCode, no Go solve logged',
+  unsolved: 'No solve recorded'
+};
+const boardSolveLabels = {
+  logged: 'Logged in Recall Lab',
+  unlogged: 'LeetCode only',
+  unsolved: 'Needs recall',
+  untouched: 'Untouched'
+};
 
-  const labels = {
-    logged: 'Go solve logged',
-    unlogged: 'Solved on LeetCode, no Go solve logged',
-    unsolved: 'No solve recorded'
-  };
+function renderQuestionTiles(container, questions, action, { currentTitle, pending, board = false } = {}) {
+  const showProgress = progress.storageScope !== null;
+  const labels = board ? boardSolveLabels : deckSolveLabels;
   const logged = new Set();
   const attemptCounts = new Map();
-  for (const { title, outcome } of progress.attempts) {
-    if (outcome !== 'stuck') logged.add(title);
-    attemptCounts.set(title, (attemptCounts.get(title) ?? 0) + 1);
-  }
-  const external = new Set(progress.solveHistory.map(row => row.title));
-  const legend = element('ul', undefined, 'question-grid-legend');
-  legend.setAttribute('aria-label', 'Question colors');
-  for (const [state, label] of Object.entries(labels)) {
-    const item = element('li');
-    const swatch = element('span', undefined, 'question-swatch');
-    swatch.dataset.solveState = state;
-    swatch.setAttribute('aria-hidden', 'true');
-    item.append(swatch, label);
-    legend.append(item);
+  const external = new Set();
+  if (showProgress) {
+    for (const { title, outcome } of progress.attempts) {
+      if (outcome !== 'stuck') logged.add(title);
+      attemptCounts.set(title, (attemptCounts.get(title) ?? 0) + 1);
+    }
+    for (const { title } of progress.solveHistory) external.add(title);
   }
 
+  const groups = new Map();
   for (const problem of questions) {
-    const state = logged.has(problem.title) ? 'logged' : external.has(problem.title) ? 'unlogged' : 'unsolved';
-    const attempts = attemptCounts.get(problem.title);
-    const covered = pending && !pending.has(problem.title);
-    const status = [labels[state], attempts && quantity(attempts, 'Go attempt'), covered && 'Covered for this day'];
-    const button = questionTile(problem, action, [problem.title, ...status.filter(Boolean)].join(' · '));
-    button.dataset.solveState = state;
-    if (problem.title === currentTitle) button.setAttribute('aria-current', 'true');
-    if (covered) button.setAttribute('data-covered', '');
-    tiles.append(button);
+    const group = board ? problem.pattern : '';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(problem);
   }
-  container.replaceChildren(legend, tiles);
+  const sections = [];
+  for (const [group, cards] of groups) {
+    const tiles = element('div', undefined, 'question-tiles');
+    for (const problem of cards) {
+      const attempts = attemptCounts.get(problem.title);
+      const rating = progress.reviews[problem.title]?.rating;
+      const covered = pending && !pending.has(problem.title);
+      const state = logged.has(problem.title) || (board && rating === 'solid') ? 'logged'
+        : external.has(problem.title) ? 'unlogged'
+          : board && !attempts && !rating && !covered ? 'untouched' : 'unsolved';
+      const status = showProgress ? [labels[state], attempts && quantity(attempts, 'Go attempt'), covered && 'Covered for this day'] : [];
+      const button = questionTile(problem, action, [problem.title, ...status.filter(Boolean)].join(' · '));
+      if (showProgress) {
+        button.dataset.solveState = state;
+        if (covered) button.setAttribute('data-covered', '');
+      }
+      if (board) {
+        button.textContent = String(questions.indexOf(problem) + 1).padStart(2, '0');
+        button.setAttribute('aria-pressed', 'false');
+        button.setAttribute('aria-controls', 'sprint-question-detail');
+      } else if (showProgress && problem.title === currentTitle) button.setAttribute('aria-current', 'true');
+      tiles.append(button);
+    }
+    if (board) {
+      const row = element('section', undefined, 'question-group');
+      row.append(element('h4', group + ' · ' + quantity(cards.length, 'question')), tiles);
+      sections.push(row);
+    } else sections.push(tiles);
+  }
+
+  if (showProgress) {
+    const legend = element('ul', undefined, 'question-grid-legend');
+    legend.setAttribute('aria-label', 'Question colors');
+    for (const [state, label] of Object.entries(labels)) {
+      const item = element('li');
+      const swatch = element('span', undefined, 'question-swatch');
+      swatch.dataset.solveState = state;
+      swatch.setAttribute('aria-hidden', 'true');
+      item.append(swatch, label);
+      legend.append(item);
+    }
+    if (board) sections.push(legend);
+    else sections.unshift(legend);
+  } else if (cloudStore.configured) sections.unshift(element('p', 'Sign in to see solve status.', 'question-grid-note'));
+  container.replaceChildren(...sections);
 }
 
 function questionTile(problem, action, title = problem.title) {
@@ -539,6 +574,28 @@ function refreshSprintReviewSession() {
   return changed;
 }
 
+function inspectSprintQuestion(button) {
+  const problem = problemMap.get(button?.dataset.dayQuestion);
+  if (!problem) return;
+  sprintQuestionTitle = problem.title;
+  for (const tile of byId('sprint-question-grid').querySelectorAll('[data-day-question]')) {
+    tile.setAttribute('aria-pressed', String(tile === button));
+  }
+  const status = byId('sprint-question-status');
+  const state = button.dataset.solveState;
+  status.textContent = boardSolveLabels[state] ?? '';
+  status.hidden = !state;
+  if (state) status.dataset.solveState = state;
+  else delete status.dataset.solveState;
+  byId('sprint-question-number').textContent = 'Question ' + button.textContent;
+  byId('sprint-question-title').textContent = problem.title;
+  byId('sprint-question-meta').textContent = problem.pattern + ' · ' + problem.difficulty;
+  byId('sprint-question-prompt').textContent = flashcardDetails[problem.slug]?.prompt ?? '';
+  const leetcode = byId('sprint-question-leetcode');
+  leetcode.href = problem.url;
+  leetcode.setAttribute('aria-label', problem.title + ' on LeetCode (opens in new tab)');
+}
+
 function renderSprint() {
   const model = buildSprintDay(sprintViewDay, progress);
   const { day, totalCovered, covered, review, drills, mock, focus } = model;
@@ -563,12 +620,19 @@ function renderSprint() {
   byId('sprint-total-bar').value = totalCovered;
   byId('sprint-day-number').textContent = 'Day ' + day.number + ' of ' + sprintDays.length;
   byId('sprint-day-title').textContent = day.title;
-  byId('sprint-day-count').textContent = covered + ' of ' + day.cards.length + ' covered · ' + review.length + ' left';
+  byId('sprint-day-count').textContent = covered + ' of ' + day.cards.length + ' covered';
+  byId('sprint-day-bar').max = day.cards.length;
+  byId('sprint-day-bar').value = covered;
   byId('sprint-focus').textContent = focus;
   byId('sprint-coverage-note').hidden = progress.storageScope === null;
-  renderQuestionTiles(byId('sprint-question-grid'), day.cards, 'dayQuestion', {
+  const questionGrid = byId('sprint-question-grid');
+  const selected = day.cards.find(problem => problem.title === sprintQuestionTitle) ?? review[0]?.problem ?? day.cards[0];
+  renderQuestionTiles(questionGrid, day.cards, 'dayQuestion', {
+    board: true,
     pending: new Set(review.map(({ problem }) => problem.title))
   });
+  inspectSprintQuestion([...questionGrid.querySelectorAll('[data-day-question]')]
+    .find(button => button.dataset.dayQuestion === selected?.title));
   byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
   byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
   byId('sprint-mock').hidden = !finalDay;
@@ -750,6 +814,7 @@ function showReview(showGrid = false) {
   } else {
     window.scrollTo(0, 0);
   }
+  if (!showGrid && currentStudyCard()) recordStudyActivity();
 }
 
 function browseQuestions() {
@@ -1077,6 +1142,7 @@ function renderMergedProgress(changes) {
 
 function renderProgressScope() {
   scopeGeneration++;
+  lastStudyReportAt = -Infinity;
   profileRequest = null;
   solveCheck = null;
   pendingAttempt = null;
@@ -1229,17 +1295,35 @@ async function restoreCloudProgress(minSolveAge) {
   refreshLeetCodeSolves(minSolveAge);
 }
 
-window.addEventListener('online', () => restoreCloudProgress(solveReturnInterval));
+async function renderStudyCount() {
+  const request = ++studyCountRequest;
+  const count = await cloudStore.studyingCount();
+  if (count === null || request !== studyCountRequest) return;
+  const counter = byId('studying-count');
+  counter.textContent = count.toLocaleString() + ' studied in the last hour';
+  counter.hidden = false;
+}
+
+async function recordStudyActivity() {
+  if (!cloudSync.hasVerifiedAccount || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+  const now = Date.now();
+  if (now - lastStudyReportAt < 30_000) return;
+  lastStudyReportAt = now;
+  if (await cloudStore.recordStudyActivity()) renderStudyCount();
+}
+
+window.addEventListener('online', () => restoreCloudProgress(solveReturnInterval).then(renderStudyCount));
 window.addEventListener('storage', event => {
   if (cloudStore.configured && (event.key === cloudStore.sessionKey || event.key === null)) cloudSync.initialize();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') restoreCloudProgress(solveReturnInterval);
+  if (document.visibilityState === 'visible') restoreCloudProgress(solveReturnInterval).then(renderStudyCount);
 });
 window.setInterval(() => {
   if (document.visibilityState === 'visible' && navigator.onLine !== false) {
     cloudSync.syncNow();
     refreshLeetCodeSolves();
+    renderStudyCount();
   }
 }, 60_000);
 
@@ -1434,6 +1518,7 @@ for (const [name, cards] of patternMap) {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
+  if (activePage === 'review' && !questionGridOpen && button.closest('#study')) recordStudyActivity();
   if (button.dataset.sprintDay) {
     const day = Number(button.dataset.sprintDay);
     if (selectSprintDay(day)) {
@@ -1457,7 +1542,7 @@ document.addEventListener('click', event => {
     studyPattern(byId('review-pattern').value, button.dataset.deckQuestion);
     byId('card-title').focus({ preventScroll: true });
   } else if (button.dataset.dayQuestion) {
-    openSprintQuestion(button.dataset.dayQuestion);
+    inspectSprintQuestion(button);
   } else if (button.dataset.action === 'review-due') {
     studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due');
   } else if (button.dataset.problem) {
@@ -1470,6 +1555,7 @@ document.addEventListener('click', event => {
   }
 });
 
+byId('sprint-question-open').addEventListener('click', () => openSprintQuestion(sprintQuestionTitle));
 byId('start-sprint').addEventListener('click', event => {
   if (event.currentTarget.dataset.sprintRun) return;
   if (selectSprintDay(sprintViewDay + 1, true)) {
@@ -1541,11 +1627,14 @@ document.addEventListener('keydown', event => {
   if (activePage !== 'review' || questionGridOpen || dialog.open || historyDialog.open || cloudDialog.open || !currentStudyCard() ||
       event.target.closest('button, a, input, select, summary, textarea') ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.key === 'ArrowLeft') moveCard(-1);
-  if (event.key === 'ArrowRight') moveCard(1);
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    moveCard(event.key === 'ArrowLeft' ? -1 : 1);
+    recordStudyActivity();
+  }
   if (event.key === ' ' && session.task !== 'mock') {
     event.preventDefault();
     toggleAnswer();
+    recordStudyActivity();
   }
 });
 
@@ -1556,4 +1645,4 @@ restorePracticeSession();
 if (isPracticeQueue()) questionGridOpen = false;
 renderCard();
 setPage();
-restoreCloudProgress();
+restoreCloudProgress().then(renderStudyCount);

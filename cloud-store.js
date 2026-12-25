@@ -86,6 +86,26 @@ class RecallCloudStore {
     return data;
   }
 
+  async recordStudyActivity() {
+    return (await this.#studyRpc('recall_lab_record_study')) !== null;
+  }
+
+  async studyingCount() {
+    const count = (await this.#studyRpc('recall_lab_studying_count'))?.data;
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+
+  async #studyRpc(name) {
+    if (!this.configured) return null;
+    try {
+      const client = await this.#client();
+      const response = await client.rpc(name).abortSignal(AbortSignal.timeout(5_000));
+      return response.error ? null : response;
+    } catch {
+      return null;
+    }
+  }
+
   async write(accountId, expectedRevision, snapshot) {
     const client = await this.#client();
     const table = client.from('recall_lab_progress');
