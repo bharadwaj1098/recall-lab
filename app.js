@@ -943,7 +943,7 @@ function studyPattern(pattern, title, mode = 'browse') {
 }
 
 function shouldRateAid(choice, previousChoice = session.recallChoice) {
-  return !previousChoice || (previousChoice === 'hard' && choice === 'again');
+  return !previousChoice || (choice === 'again' && (previousChoice === 'hard' || previousChoice === 'solid'));
 }
 
 function isCodingTask() {
