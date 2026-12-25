@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=day-board-15">
+  <link rel="stylesheet" href="./styles.css?v=day-board-16">
   <script defer src="./catalog.js?v=practice-design-7"></script>
   <script defer src="./flashcards.js?v=practice-design-7"></script>
   <script defer src="./concurrency.js"></script>
@@ -16,7 +16,7 @@
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=day-board-14"></script>
   <script defer src="./cloud-sync.js?v=leetcode-sign-in-13"></script>
-  <script defer src="./app.js?v=day-board-15"></script>
+  <script defer src="./app.js?v=day-board-16"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -187,14 +187,41 @@
                 <span id="sprint-question-number"></span>
                 <span class="sprint-question-status" id="sprint-question-status" hidden></span>
               </div>
-              <h3 id="sprint-question-title"></h3>
+              <h3 id="sprint-question-title" tabindex="-1"></h3>
               <p class="sprint-question-meta" id="sprint-question-meta"></p>
               <p class="sprint-question-cue" id="sprint-question-prompt"></p>
             </div>
             <div class="sprint-question-actions">
-              <button class="button secondary" id="sprint-question-open" type="button">Open flashcard</button>
               <a class="text-link" id="sprint-question-leetcode" target="_blank" rel="noopener noreferrer">LeetCode ↗</a>
             </div>
+            <div class="card-answer-actions sprint-recall-actions" role="group" aria-label="Recall choices">
+              <button class="button primary" id="sprint-recall-solid" type="button" data-sprint-recall="solid">
+                Recalled it <small>In 7 days</small>
+              </button>
+              <button class="button secondary" id="sprint-recall-retry" type="button" data-sprint-recall="retry">
+                Retry <small>In 6 hours</small>
+              </button>
+              <button class="button secondary" id="sprint-recall-hint" type="button" data-sprint-recall="hint" aria-expanded="false" aria-controls="sprint-recall-hint-text">
+                <span>Show hint</span><small>In 3 days</small>
+              </button>
+              <button class="button secondary" id="sprint-recall-answer" type="button" data-sprint-recall="answer" aria-expanded="false" aria-controls="sprint-recall-answer-text">
+                <span>Reveal answer</span><small>Tomorrow</small>
+              </button>
+            </div>
+            <p class="card-hint-text" id="sprint-recall-hint-text" hidden></p>
+            <div class="sprint-recall-answer" id="sprint-recall-answer-text" hidden>
+              <dl class="answer-guide">
+                <div><dt>Clue to notice</dt><dd id="sprint-recall-clue"></dd></div>
+                <div><dt>Walkthrough</dt><dd id="sprint-recall-walkthrough"></dd></div>
+              </dl>
+              <details id="sprint-recall-go-details">
+                <summary>Go building block</summary>
+                <p class="muted" id="sprint-recall-idea"></p>
+                <pre><code id="sprint-recall-go"></code></pre>
+              </details>
+            </div>
+            <p class="review-feedback sprint-recall-feedback" id="sprint-recall-feedback" role="status" hidden></p>
+            <button class="button secondary sprint-recall-next" id="sprint-recall-next" type="button" hidden>Next question →</button>
           </article>
 
           <details class="panel sprint-options">

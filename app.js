@@ -50,7 +50,7 @@ const mockMinutes = 70;
 let session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
 let questionGridOpen = true;
 let sprintViewDay = progress.sprint?.day ?? 1;
-let sprintQuestionTitle = null;
+let sprintRecall = null;
 let mockClock;
 let pendingAttempt = null;
 let activePage = null;
@@ -574,10 +574,21 @@ function refreshSprintReviewSession() {
   return changed;
 }
 
-function inspectSprintQuestion(button) {
+function inspectSprintQuestion(button, remaining) {
   const problem = problemMap.get(button?.dataset.dayQuestion);
   if (!problem) return;
-  sprintQuestionTitle = problem.title;
+  if (sprintRecall?.title !== problem.title) {
+    sprintRecall = { title: problem.title, choice: null, aid: null };
+    const card = flashcardDetails[problem.slug];
+    const guide = patternGuide[problem.pattern];
+    byId('sprint-question-prompt').textContent = card.prompt;
+    byId('sprint-recall-hint-text').textContent = card.cue;
+    byId('sprint-recall-clue').textContent = card.cue;
+    byId('sprint-recall-walkthrough').textContent = card.walkthrough;
+    byId('sprint-recall-idea').textContent = guide.idea;
+    byId('sprint-recall-go').textContent = guide.go;
+    byId('sprint-recall-go-details').open = false;
+  }
   for (const tile of byId('sprint-question-grid').querySelectorAll('[data-day-question]')) {
     tile.setAttribute('aria-pressed', String(tile === button));
   }
@@ -590,10 +601,92 @@ function inspectSprintQuestion(button) {
   byId('sprint-question-number').textContent = 'Question ' + button.textContent;
   byId('sprint-question-title').textContent = problem.title;
   byId('sprint-question-meta').textContent = problem.pattern + ' · ' + problem.difficulty;
-  byId('sprint-question-prompt').textContent = flashcardDetails[problem.slug]?.prompt ?? '';
   const leetcode = byId('sprint-question-leetcode');
   leetcode.href = problem.url;
   leetcode.setAttribute('aria-label', problem.title + ' on LeetCode (opens in new tab)');
+  renderSprintRecall(remaining);
+}
+
+function sprintRecallFeedback(message = '', error = false) {
+  const feedback = byId('sprint-recall-feedback');
+  if (feedback.textContent !== message) feedback.textContent = message;
+  feedback.toggleAttribute('data-error', error);
+  feedback.hidden = !message;
+}
+
+function renderSprintRecall(remaining) {
+  const { title, choice, aid } = sprintRecall;
+  const hint = byId('sprint-recall-hint');
+  const answer = byId('sprint-recall-answer');
+  const hintOpen = aid === 'hint';
+  const answerOpen = aid === 'answer';
+  hint.hidden = answerOpen;
+  hint.setAttribute('aria-expanded', String(hintOpen));
+  answer.setAttribute('aria-expanded', String(answerOpen));
+  hint.querySelector('span').textContent = hintOpen ? 'Hide hint' : 'Show hint';
+  answer.querySelector('span').textContent = answerOpen ? 'Hide answer' : 'Reveal answer';
+  hint.querySelector('small').hidden = !shouldRateAid('hard', choice);
+  answer.querySelector('small').hidden = !shouldRateAid('again', choice);
+  byId('sprint-recall-hint-text').hidden = !hintOpen;
+  byId('sprint-recall-answer-text').hidden = !answerOpen;
+  byId('sprint-recall-solid').hidden = Boolean(choice);
+  byId('sprint-recall-retry').hidden = choice === 'retry';
+  byId('sprint-recall-next').hidden = !choice || !remaining;
+
+  const review = progress.recallSchedules().get(title);
+  if (!review) {
+    sprintRecallFeedback();
+    return;
+  }
+  const label = review.source === 'attempt' ? 'Scheduled from Go attempt' : recallLabels[review.choice];
+  const schedule = review.due <= Date.now() ? 'Due now' : 'Next review ' + recallDate.format(review.due);
+  sprintRecallFeedback(label + ' · ' + schedule);
+}
+
+function useSprintRecall(action) {
+  if (!sprintRecall) return;
+  const { title, choice, aid } = sprintRecall;
+  const aidRating = action === 'hint' ? 'hard' : action === 'answer' ? 'again' : null;
+  const nextAid = aidRating ? (aid === action ? null : action) : aid;
+  if (action === 'solid' && choice || action === 'retry' && choice === 'retry') return;
+  recordStudyActivity();
+  const rating = aidRating ? (nextAid && shouldRateAid(aidRating, choice) ? aidRating : null) : action;
+  if (!rating) {
+    sprintRecall.aid = nextAid;
+    renderSprintRecall(buildSprintDay(sprintViewDay, progress).review.length);
+    return;
+  }
+  try {
+    if (!progress.sprint) progress.setSprintDay(sprintViewDay);
+    progress.rate(title, rating);
+  } catch (error) {
+    sprintRecallFeedback(error.message, true);
+    return;
+  }
+  sprintRecall.choice = rating;
+  sprintRecall.aid = nextAid;
+  renderSprint();
+  if (!aidRating) {
+    const next = byId('sprint-recall-next');
+    (next.hidden ? byId('sprint-question-title') : next).focus({ preventScroll: true });
+  }
+}
+
+function focusSprintRecall() {
+  byId('sprint-question-title').focus({ preventScroll: true });
+  byId('sprint-question-detail').scrollIntoView({ block: 'nearest' });
+  recordStudyActivity();
+}
+
+function reviewSprintQuestions(next = false) {
+  const { review } = buildSprintDay(sprintViewDay, progress);
+  const selected = !next && review.find(({ problem }) => problem.title === sprintRecall?.title);
+  const entry = selected || review[0];
+  if (!entry) return;
+  const button = [...byId('sprint-question-grid').querySelectorAll('[data-day-question]')]
+    .find(tile => tile.dataset.dayQuestion === entry.problem.title);
+  inspectSprintQuestion(button, review.length);
+  focusSprintRecall();
 }
 
 function renderSprint() {
@@ -626,13 +719,13 @@ function renderSprint() {
   byId('sprint-focus').textContent = focus;
   byId('sprint-coverage-note').hidden = progress.storageScope === null;
   const questionGrid = byId('sprint-question-grid');
-  const selected = day.cards.find(problem => problem.title === sprintQuestionTitle) ?? review[0]?.problem ?? day.cards[0];
+  const selected = day.cards.find(problem => problem.title === sprintRecall?.title) ?? review[0]?.problem ?? day.cards[0];
   renderQuestionTiles(questionGrid, day.cards, 'dayQuestion', {
     board: true,
     pending: new Set(review.map(({ problem }) => problem.title))
   });
   inspectSprintQuestion([...questionGrid.querySelectorAll('[data-day-question]')]
-    .find(button => button.dataset.dayQuestion === selected?.title));
+    .find(button => button.dataset.dayQuestion === selected?.title), review.length);
   byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
   byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
   byId('sprint-mock').hidden = !finalDay;
@@ -685,8 +778,11 @@ function selectSprintDay(day, start = false) {
 }
 
 function openSprintSession(task) {
+  if (task === 'review') {
+    reviewSprintQuestions();
+    return;
+  }
   if (session.mode === 'sprint' && session.day === sprintViewDay && session.task === task) {
-    if (refreshSprintReviewSession()) renderCard();
     if (session.cards.length) {
       showReview();
       return;
@@ -697,7 +793,6 @@ function openSprintSession(task) {
   const anchors = sprintAnchorRows(model.day);
   const unfinished = anchors.filter(row => !row.attempt);
   const entries = {
-    review: model.review,
     anchors: (unfinished.length ? unfinished : anchors).map(({ problem }) => ({ problem })),
     drills: model.drills,
     mock: model.mock.map(problem => ({ problem }))
@@ -709,18 +804,7 @@ function openSprintSession(task) {
   openPracticeSession('sprint', task, entries, model.day.number);
 }
 
-function openSprintQuestion(title) {
-  const day = sprintDays[sprintViewDay - 1];
-  const problem = day?.cards.find(card => card.title === title);
-  if (!problem) return;
-  if (!progress.sprint && !selectSprintDay(sprintViewDay, true)) return;
-  const { review } = buildSprintDay(sprintViewDay, progress);
-  if (review.some(entry => entry.problem === problem)) {
-    openPracticeSession('sprint', 'review', review, day.number, title);
-  } else openPracticeSession('sprint', 'revisit', [{ problem }], day.number);
-}
-
-function openPracticeSession(mode, task, entries, day = null, title = null) {
+function openPracticeSession(mode, task, entries, day = null) {
   if (!entries.length) return;
   questionGridOpen = false;
   session = {
@@ -730,7 +814,7 @@ function openPracticeSession(mode, task, entries, day = null, title = null) {
     cards: entries.map(entry => entry.problem),
     reasons: new Map(entries.map(({ problem, reason }) => [problem.title, reason])),
     retries: new Set(),
-    index: Math.max(0, entries.findIndex(entry => entry.problem.title === title)),
+    index: 0,
     deadline: task === 'mock' ? Date.now() + mockMinutes * 60_000 : null
   };
   byId('review-pattern').value = '';
@@ -792,6 +876,7 @@ function setPage() {
   }
   if (page === 'review') {
     if (questionGridOpen) renderQuestionBrowser();
+    else if (refreshSprintReviewSession()) renderCard();
     else renderCardProgress();
   }
   if (changed && activePage) {
@@ -858,8 +943,8 @@ function studyPattern(pattern, title, mode = 'browse') {
   showReview();
 }
 
-function shouldRateAid(choice) {
-  return !session.recallChoice || (session.recallChoice === 'hard' && choice === 'again');
+function shouldRateAid(choice, previousChoice = session.recallChoice) {
+  return !previousChoice || (previousChoice === 'hard' && choice === 'again');
 }
 
 function isCodingTask() {
@@ -1161,6 +1246,7 @@ function renderProgressScope() {
   notice('');
 
   sprintViewDay = progress.sprint?.day ?? 1;
+  sprintRecall = null;
   session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
   byId('review-pattern').value = '';
   restorePracticeSession();
@@ -1542,7 +1628,10 @@ document.addEventListener('click', event => {
     studyPattern(byId('review-pattern').value, button.dataset.deckQuestion);
     byId('card-title').focus({ preventScroll: true });
   } else if (button.dataset.dayQuestion) {
-    inspectSprintQuestion(button);
+    inspectSprintQuestion(button, buildSprintDay(sprintViewDay, progress).review.length);
+    focusSprintRecall();
+  } else if (button.dataset.sprintRecall) {
+    useSprintRecall(button.dataset.sprintRecall);
   } else if (button.dataset.action === 'review-due') {
     studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due');
   } else if (button.dataset.problem) {
@@ -1555,7 +1644,7 @@ document.addEventListener('click', event => {
   }
 });
 
-byId('sprint-question-open').addEventListener('click', () => openSprintQuestion(sprintQuestionTitle));
+byId('sprint-recall-next').addEventListener('click', () => reviewSprintQuestions(true));
 byId('start-sprint').addEventListener('click', event => {
   if (event.currentTarget.dataset.sprintRun) return;
   if (selectSprintDay(sprintViewDay + 1, true)) {

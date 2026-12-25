@@ -209,6 +209,12 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r
 .sprint-question-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; margin-top: 2px; }
 .sprint-question-actions .text-link { color: var(--ink); }
 .sprint-question-actions .text-link:hover { color: var(--paper-accent); }
+.sprint-question-detail .sprint-recall-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); position: static; margin-top: 4px; padding: 0; }
+.sprint-question-detail .card-hint-text { padding: 10px 12px; border-left: 3px solid var(--paper-accent); background: var(--paper-selection); font-size: 13px; }
+.sprint-recall-answer { min-width: 0; padding-top: 3px; border-top: 1px solid var(--line); font-size: 13px; }
+#sprint-recall-go-details p { margin-top: 7px; }
+.sprint-question-detail .sprint-recall-feedback { margin: 0; }
+.sprint-recall-next { justify-self: start; }
 .sprint-layout .sprint-options { padding: 10px 13px; background: var(--paper); }
 .sprint-tally { margin: 8px 0 12px; }
 .sprint-tally strong { display: inline-block; margin-bottom: 5px; font-size: 14px; font-variant-numeric: tabular-nums; }
