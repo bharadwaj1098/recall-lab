@@ -574,7 +574,7 @@ function refreshSprintReviewSession() {
   return changed;
 }
 
-function inspectSprintQuestion(button, remaining) {
+function inspectSprintQuestion(button, reviewQueue) {
   const problem = problemMap.get(button?.dataset.dayQuestion);
   if (!problem) return;
   if (sprintRecall?.title !== problem.title) {
@@ -604,7 +604,7 @@ function inspectSprintQuestion(button, remaining) {
   const leetcode = byId('sprint-question-leetcode');
   leetcode.href = problem.url;
   leetcode.setAttribute('aria-label', problem.title + ' on LeetCode (opens in new tab)');
-  renderSprintRecall(remaining);
+  renderSprintRecall(reviewQueue);
 }
 
 function sprintRecallFeedback(message = '', error = false) {
@@ -614,7 +614,7 @@ function sprintRecallFeedback(message = '', error = false) {
   feedback.hidden = !message;
 }
 
-function renderSprintRecall(remaining) {
+function renderSprintRecall(reviewQueue) {
   const { title, choice, aid } = sprintRecall;
   const hint = byId('sprint-recall-hint');
   const answer = byId('sprint-recall-answer');
@@ -631,7 +631,7 @@ function renderSprintRecall(remaining) {
   byId('sprint-recall-answer-text').hidden = !answerOpen;
   byId('sprint-recall-solid').hidden = Boolean(choice);
   byId('sprint-recall-retry').hidden = choice === 'retry';
-  byId('sprint-recall-next').hidden = !choice || !remaining;
+  byId('sprint-recall-next').hidden = !reviewQueue.length || reviewQueue.some(({ problem }) => problem.title === title);
 
   const review = progress.recallSchedules().get(title);
   if (!review) {
@@ -653,7 +653,7 @@ function useSprintRecall(action) {
   const rating = aidRating ? (nextAid && shouldRateAid(aidRating, choice) ? aidRating : null) : action;
   if (!rating) {
     sprintRecall.aid = nextAid;
-    renderSprintRecall(buildSprintDay(sprintViewDay, progress).review.length);
+    renderSprintRecall(buildSprintDay(sprintViewDay, progress).review);
     return;
   }
   try {
@@ -685,7 +685,7 @@ function reviewSprintQuestions(next = false) {
   if (!entry) return;
   const button = [...byId('sprint-question-grid').querySelectorAll('[data-day-question]')]
     .find(tile => tile.dataset.dayQuestion === entry.problem.title);
-  inspectSprintQuestion(button, review.length);
+  inspectSprintQuestion(button, review);
   focusSprintRecall();
 }
 
@@ -725,7 +725,7 @@ function renderSprint() {
     pending: new Set(review.map(({ problem }) => problem.title))
   });
   inspectSprintQuestion([...questionGrid.querySelectorAll('[data-day-question]')]
-    .find(button => button.dataset.dayQuestion === selected?.title), review.length);
+    .find(button => button.dataset.dayQuestion === selected?.title), review);
   byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
   byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
   byId('sprint-mock').hidden = !finalDay;
@@ -1628,7 +1628,7 @@ document.addEventListener('click', event => {
     studyPattern(byId('review-pattern').value, button.dataset.deckQuestion);
     byId('card-title').focus({ preventScroll: true });
   } else if (button.dataset.dayQuestion) {
-    inspectSprintQuestion(button, buildSprintDay(sprintViewDay, progress).review.length);
+    inspectSprintQuestion(button, buildSprintDay(sprintViewDay, progress).review);
     focusSprintRecall();
   } else if (button.dataset.sprintRecall) {
     useSprintRecall(button.dataset.sprintRecall);
@@ -1676,36 +1676,55 @@ byId('progress-file').addEventListener('change', event => {
 
 const dialog = byId('attempt-dialog');
 const attemptForm = byId('attempt-form');
-byId('log').addEventListener('click', () => {
-  pendingAttempt = currentStudyCard();
+function openAttemptDialog(problem, source) {
+  if (!problem || dialog.open) return;
+  pendingAttempt = { problem, source };
   attemptForm.reset();
   byId('attempt-error').hidden = true;
-  byId('attempt-problem').textContent = pendingAttempt.title;
-  byId('attempt-explanation-label').textContent = session.mode === 'concurrency'
+  byId('attempt-problem').textContent = problem.title;
+  byId('attempt-explanation-label').textContent = source === 'review' && session.mode === 'concurrency'
     ? 'I could explain when each goroutine exits and how shared state stays safe.'
     : 'I could explain my approach and its time and space complexity.';
   dialog.showModal();
+}
+
+byId('log').addEventListener('click', () => openAttemptDialog(currentStudyCard(), 'review'));
+byId('sprint-log-attempt').addEventListener('click', () => {
+  const problem = problemMap.get(sprintRecall?.title);
+  if (!problem) return;
+  recordStudyActivity();
+  openAttemptDialog(problem, 'sprint');
 });
 byId('cancel-attempt').addEventListener('click', () => dialog.close());
-dialog.addEventListener('close', () => { pendingAttempt = null; });
+dialog.addEventListener('close', () => { if (!dialog.open) pendingAttempt = null; });
 attemptForm.addEventListener('submit', event => {
   event.preventDefault();
+  if (!pendingAttempt || !dialog.open) return;
+  const { problem, source } = pendingAttempt;
   const fields = new FormData(attemptForm);
   const minutes = fields.get('minutes');
+  const { title } = problem;
   try {
-    const problem = pendingAttempt;
-    const { title } = problem;
+    if (source === 'sprint' && !progress.sprint) progress.setSprintDay(sprintViewDay);
     progress.logAttempt(title, {
       outcome: fields.get('outcome'),
       minutes: minutes === '' ? null : Number(minutes),
       explained: fields.has('explained')
     });
+    pendingAttempt = null;
     dialog.close();
-    session.recallChoice ??= 'attempt';
-    finishStudyCard(problem);
     const { due } = progress.recallSchedules().get(title);
     const schedule = due <= Date.now() ? 'Recall is due now.' : 'Next recall ' + recallDate.format(due) + '.';
-    reviewFeedback('Go attempt saved for ' + title + '. ' + schedule);
+    const feedback = 'Go attempt saved for ' + title + '. ' + schedule;
+    if (source === 'sprint') {
+      updateDashboard();
+      renderSprint();
+      if (sprintRecall?.title === title) sprintRecallFeedback(feedback);
+    } else {
+      session.recallChoice ??= 'attempt';
+      finishStudyCard(problem);
+      reviewFeedback(feedback);
+    }
   } catch (error) {
     byId('attempt-error').textContent = error.message;
     byId('attempt-error').hidden = false;
