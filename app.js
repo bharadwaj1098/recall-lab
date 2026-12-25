@@ -1300,7 +1300,7 @@ async function renderStudyCount() {
   const count = await cloudStore.studyingCount();
   if (count === null || request !== studyCountRequest) return;
   const counter = byId('studying-count');
-  counter.textContent = count.toLocaleString() + ' studied in the last hour';
+  counter.textContent = count.toLocaleString() + ' online';
   counter.hidden = false;
 }
 

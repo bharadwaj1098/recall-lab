@@ -62,6 +62,7 @@ button, summary { cursor: pointer; }
 .backup button { background: transparent; color: var(--ink); border: 1px solid var(--control-border); border-radius: 2px; padding: 4px 8px; font-size: 12px; }
 .backup button:hover { background: var(--paper-selection); }
 .backup .learner-count { margin: 13px 0 0; padding-top: 9px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.learner-count::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 6px; border-radius: 50%; background: #2d8643; vertical-align: 1px; }
 main { margin-left: 214px; padding: clamp(20px, 4vw, 48px); }
 .page { max-width: 1120px; margin-inline: auto; }
 .notice { max-width: 1120px; margin: 0 auto 14px; border-radius: var(--radius); padding: 10px 15px; color: var(--ink); border: 1px solid var(--line); background: var(--paper-selection); }
