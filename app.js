@@ -1480,10 +1480,13 @@ function renderSolveCheck() {
   status.hidden = !profile;
   if (!profile) return;
   const check = solveCheck?.key === solveCheckKey(profile) ? solveCheck : null;
+  const at = check?.retryAt ?? check?.finished;
+  const time = at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const messages = {
     checking: 'Checking recent accepted solves…',
-    current: 'Recent accepted solves are up to date.',
+    current: 'Checked recent accepted solves at ' + time + '.',
     empty: 'No recent public accepted submissions found.',
+    'rate-limited': 'The LeetCode feed is rate-limited. Next check after ' + time + '.',
     unavailable: 'LeetCode’s recent solves are unavailable. Recall Lab will retry automatically.'
   };
   status.textContent = messages[check?.state] ?? 'Recent accepted solves are checked automatically.';
@@ -1497,7 +1500,7 @@ async function refreshLeetCodeSolves(minAge = solveCheckInterval) {
   const now = Date.now();
   if (solveCheck?.key === key) {
     const delay = solveCheck.state === 'unavailable' ? solveCheckInterval : minAge;
-    if (solveCheck.state === 'checking' || now - solveCheck.at < delay) return;
+    if (solveCheck.state === 'checking' || now < (solveCheck.retryAt ?? solveCheck.at + delay)) return;
   }
 
   const check = { key, at: now, state: 'checking' };
@@ -1508,9 +1511,11 @@ async function refreshLeetCodeSolves(minAge = solveCheckInterval) {
     if (solveCheck !== check || solveCheckKey(progress.leetcodeProfile) !== key) return;
     const changed = progress.saveLeetCodeSolves(profile, rows);
     check.state = rows.length || progress.linkedLeetCodeSolves.length ? 'current' : 'empty';
+    check.finished = Date.now();
     if (changed) renderMergedProgress({ history: changed });
-  } catch {
-    check.state = 'unavailable';
+  } catch (error) {
+    check.state = error?.code === 'RATE_LIMITED' ? 'rate-limited' : 'unavailable';
+    if (check.state === 'rate-limited') check.retryAt = error.retryAt;
   } finally {
     if (solveCheck === check) renderSolveCheck();
   }

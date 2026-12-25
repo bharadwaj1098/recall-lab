@@ -1,9 +1,42 @@
 const leetCodeApi = 'https://alfa-leetcode-api.onrender.com/';
 const leetCodeDifficulties = ['All', 'Easy', 'Medium', 'Hard'];
 const leetCodeUsernamePattern = /^[A-Za-z0-9_-]{1,50}$/;
+const leetCodeCooldownKey = 'recall-lab-alfa-retry-at';
+const leetCodeRateLimitWindow = 60 * 60 * 1000;
+let leetCodeRetryAt = 0;
 
 function leetCodeProfileError(code, message) {
   return Object.assign(new Error(message), { code });
+}
+
+function leetCodeCooldown() {
+  try {
+    const saved = Number(localStorage.getItem(leetCodeCooldownKey));
+    if (Number.isSafeInteger(saved) && saved <= 8_640_000_000_000_000) {
+      leetCodeRetryAt = Math.max(leetCodeRetryAt, saved);
+    }
+  } catch {
+    // In-memory backoff also works when browser storage is unavailable.
+  }
+  return leetCodeRetryAt;
+}
+
+function pauseLeetCodeRequests(retryAfter, now = Date.now()) {
+  const value = retryAfter?.trim() ?? '';
+  const requested = /^\d{1,9}$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  const retryAt = Number.isFinite(requested) ? Math.max(now + 1000, requested) : now + leetCodeRateLimitWindow;
+  leetCodeRetryAt = Math.max(leetCodeCooldown(), retryAt);
+  try {
+    localStorage.setItem(leetCodeCooldownKey, String(leetCodeRetryAt));
+  } catch {
+    // The current page will still honor the delay.
+  }
+  return leetCodeRetryAt;
+}
+
+function leetCodeRateLimitError(retryAt) {
+  const when = new Date(retryAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return Object.assign(leetCodeProfileError('RATE_LIMITED', 'The LeetCode feed is rate-limited. Next check after ' + when + '.'), { retryAt });
 }
 
 function validateLeetCodeUsername(value) {
@@ -51,6 +84,9 @@ function normalizeLeetCodeProfile({ username, ranking, stats, skills, source, an
 }
 
 async function fetchAlfaLeetCodeData(url, signal) {
+  const retryAt = leetCodeCooldown();
+  if (retryAt > Date.now()) throw leetCodeRateLimitError(retryAt);
+
   let response;
   try {
     response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
@@ -60,7 +96,7 @@ async function fetchAlfaLeetCodeData(url, signal) {
     throw leetCodeProfileError('UNAVAILABLE', message);
   }
   if (response.status === 429) {
-    throw leetCodeProfileError('RATE_LIMITED', 'The public LeetCode lookup hit its request limit. Try again later.');
+    throw leetCodeRateLimitError(pauseLeetCodeRequests(response.headers.get('Retry-After')));
   }
   if (response.status === 404) {
     throw leetCodeProfileError('NOT_FOUND', 'No public LeetCode profile was found for that username.');
