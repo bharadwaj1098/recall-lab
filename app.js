@@ -34,8 +34,13 @@ const readinessMeasures = [
 ];
 const starMapTarget = 72;
 const attemptLabels = { solo: 'Solved without hints', hinted: 'Solved with help', stuck: 'Couldn’t finish' };
-const recallLabels = { again: 'Missed it', hard: 'Needed a hint', solid: 'Recalled it', retry: 'Retry scheduled' };
 const recallDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const recallViews = {
+  sprint: { group: 'sprint-recall-actions', hint: 'sprint-recall-hint', answer: 'sprint-recall-answer',
+    cue: 'sprint-recall-hint-text', solution: 'sprint-recall-answer-text', solid: 'sprint-recall-solid', retry: 'sprint-recall-retry' },
+  deck: { group: 'recall-actions', hint: 'card-hint', answer: 'reveal', cue: 'hint-text', solution: 'answer',
+    solid: 'recall-independently', retry: 'recall-retry' }
+};
 const difficultyRank = { Easy: 0, Medium: 1, Hard: 2 };
 const sprintTasks = {
   review: { label: 'Day questions', coding: false },
@@ -54,6 +59,7 @@ let sprintRecall = null;
 let mockClock;
 let pendingAttempt = null;
 let activePage = null;
+let lastRecallClock = Date.now();
 let dashboardMetrics;
 let deckHistory = new Map();
 
@@ -67,6 +73,37 @@ function isSprintReview() {
 
 function currentStudyCard() {
   return session.completed?.problem ?? session.cards[session.index];
+}
+
+function updateRecallChoice(state) {
+  const saved = progress.reviews[state.title];
+  const choice = saved?.due > Date.now() ? recallReviewChoice(saved) : state.choice;
+  return choice === state.choice ? state : { ...state, choice };
+}
+
+function insertRecallTime(due) {
+  const time = element('time', recallDate.format(due));
+  time.dateTime = new Date(due).toISOString();
+  return time;
+}
+
+function renderRecallControls(view, state, { coding = false, mock = false } = {}) {
+  const hint = byId(view.hint);
+  const answer = byId(view.answer);
+  const hintOpen = state.aid === 'hint';
+  const answerOpen = state.aid === 'answer';
+  hint.hidden = answerOpen;
+  hint.setAttribute('aria-expanded', String(hintOpen));
+  answer.setAttribute('aria-expanded', String(answerOpen));
+  hint.querySelector('span').textContent = hintOpen ? 'Hide hint' : 'Show hint';
+  answer.querySelector('span').textContent = answerOpen ? 'Hide answer' : 'Reveal answer';
+  hint.querySelector('small').hidden = hintOpen || !recallActionChangesGrade(state, 'hint');
+  answer.querySelector('small').hidden = answerOpen || !recallActionChangesGrade(state, 'answer');
+  byId(view.cue).hidden = !hintOpen;
+  byId(view.solution).hidden = !answerOpen;
+  byId(view.solid).hidden = coding || !recallActionChangesGrade(state, 'solid');
+  byId(view.retry).hidden = coding || !recallActionChangesGrade(state, 'retry');
+  byId(view.group).hidden = mock;
 }
 
 function element(tag, text, className) {
@@ -213,7 +250,7 @@ function renderRevisits() {
 }
 
 function canResumeToday() {
-  return session.mode === 'due' && !session.pattern && session.cards.length > 0;
+  return session.mode === 'due' && !session.pattern && !session.dueOnly && !session.firstTitle && session.cards.length > 0;
 }
 
 function renderTodayPractice() {
@@ -382,9 +419,11 @@ const boardSolveLabels = {
   untouched: 'Untouched'
 };
 
-function renderQuestionTiles(container, questions, action, { currentTitle, pending, board = false } = {}) {
+function renderQuestionTiles(container, questions, action, { currentTitle, uncovered, board = false } = {}) {
   const showProgress = progress.storageScope !== null;
   const labels = board ? boardSolveLabels : deckSolveLabels;
+  const schedules = showProgress ? progress.recallSchedules() : new Map();
+  const now = Date.now();
   const logged = new Set();
   const attemptCounts = new Map();
   const external = new Set();
@@ -407,12 +446,14 @@ function renderQuestionTiles(container, questions, action, { currentTitle, pendi
     const tiles = element('div', undefined, 'question-tiles');
     for (const problem of cards) {
       const attempts = attemptCounts.get(problem.title);
-      const rating = progress.reviews[problem.title]?.rating;
-      const covered = pending && !pending.has(problem.title);
-      const state = logged.has(problem.title) || (board && rating === 'solid') ? 'logged'
+      const schedule = schedules.get(problem.title);
+      const covered = uncovered && !uncovered.has(problem.title);
+      const state = board && recallNeedsAttention(schedule, now) ? 'unsolved'
+        : logged.has(problem.title) || (board && schedule?.choice === 'solid') ? 'logged'
         : external.has(problem.title) ? 'unlogged'
-          : board && !attempts && !rating && !covered ? 'untouched' : 'unsolved';
-      const status = showProgress ? [labels[state], attempts && quantity(attempts, 'Go attempt'), covered && 'Covered for this day'] : [];
+          : board && !attempts && !schedule && !covered ? 'untouched' : 'unsolved';
+      const recall = schedule && (schedule.due <= now ? 'Recall due now' : 'Recall ' + recallDate.format(schedule.due));
+      const status = showProgress ? [labels[state], recall, attempts && quantity(attempts, 'Go attempt'), covered && 'Covered for this day'] : [];
       const button = questionTile(problem, action, [problem.title, ...status.filter(Boolean)].join(' · '));
       if (showProgress) {
         button.dataset.solveState = state;
@@ -500,10 +541,8 @@ function rememberPracticeSession() {
       day: session.day,
       titles: session.cards.map(problem => problem.title),
       reasons: [...session.reasons],
-      retries: [...session.retries],
       index: session.index,
       completed: session.completed ? { title: session.completed.problem.title } : null,
-      recallChoice: session.recallChoice ?? null,
       deadline: session.deadline
     }));
   } catch {
@@ -514,8 +553,7 @@ function rememberPracticeSession() {
 function restorePracticeSession() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(practiceSessionKey()));
-    if (!saved ||
-        !Array.isArray(saved.titles) || !Array.isArray(saved.reasons) || !Array.isArray(saved.retries)) return;
+    if (!saved || !Array.isArray(saved.titles) || !Array.isArray(saved.reasons)) return;
     const mode = saved.mode ?? 'sprint';
     const task = mode === 'sprint' && saved.task === 'coverage' ? 'review' : saved.task;
     if (mode === 'sprint' && (!progress.sprint || !Object.hasOwn(sprintTasks, task) || !sprintDays[saved.day - 1])) return;
@@ -524,18 +562,14 @@ function restorePracticeSession() {
     const catalog = mode === 'concurrency' ? concurrencyByTitle : problemMap;
     const cards = saved.titles.map(title => catalog.get(title)).filter(Boolean);
     const completed = catalog.get(saved.completed?.title);
-    const recallChoice = saved.recallChoice === 'attempt' || Object.hasOwn(recallLabels, saved.recallChoice)
-      ? saved.recallChoice : saved.completed?.rated ? 'solid' : null;
     session = {
       mode,
       task,
       day: saved.day,
       cards,
       reasons: new Map(saved.reasons),
-      retries: new Set(saved.retries),
       index: Number.isInteger(saved.index) && saved.index >= 0 && saved.index < cards.length ? saved.index : 0,
       completed: completed ? { problem: completed } : null,
-      recallChoice,
       deadline: Number.isFinite(saved.deadline) ? saved.deadline : null
     };
     refreshSprintReviewSession();
@@ -574,11 +608,12 @@ function refreshSprintReviewSession() {
   return changed;
 }
 
-function inspectSprintQuestion(button, reviewQueue) {
+function inspectSprintQuestion(button, reviewQueue, restart = false) {
   const problem = problemMap.get(button?.dataset.dayQuestion);
   if (!problem) return;
-  if (sprintRecall?.title !== problem.title) {
-    sprintRecall = { title: problem.title, choice: null, aid: null };
+  const saved = progress.reviews[problem.title];
+  if (sprintRecall?.title !== problem.title || (restart && saved?.due <= Date.now())) {
+    sprintRecall = startRecall(problem.title, saved);
     const card = flashcardDetails[problem.slug];
     byId('sprint-question-prompt').textContent = card.prompt;
     byId('sprint-recall-hint-text').textContent = card.cue;
@@ -606,6 +641,13 @@ function inspectSprintQuestion(button, reviewQueue) {
   renderSprintRecall(reviewQueue);
 }
 
+function selectSprintQuestion(title, reviewQueue) {
+  const button = [...byId('sprint-question-grid').querySelectorAll('[data-day-question]')]
+    .find(tile => tile.dataset.dayQuestion === title);
+  inspectSprintQuestion(button, reviewQueue, true);
+  focusSprintRecall();
+}
+
 function sprintRecallFeedback(message = '', error = false) {
   const feedback = byId('sprint-recall-feedback');
   if (feedback.textContent !== message) feedback.textContent = message;
@@ -614,22 +656,9 @@ function sprintRecallFeedback(message = '', error = false) {
 }
 
 function renderSprintRecall(reviewQueue) {
-  const { title, choice, aid } = sprintRecall;
-  const hint = byId('sprint-recall-hint');
-  const answer = byId('sprint-recall-answer');
-  const hintOpen = aid === 'hint';
-  const answerOpen = aid === 'answer';
-  hint.hidden = answerOpen;
-  hint.setAttribute('aria-expanded', String(hintOpen));
-  answer.setAttribute('aria-expanded', String(answerOpen));
-  hint.querySelector('span').textContent = hintOpen ? 'Hide hint' : 'Show hint';
-  answer.querySelector('span').textContent = answerOpen ? 'Hide answer' : 'Reveal answer';
-  hint.querySelector('small').hidden = !shouldRateAid('hard', choice);
-  answer.querySelector('small').hidden = !shouldRateAid('again', choice);
-  byId('sprint-recall-hint-text').hidden = !hintOpen;
-  byId('sprint-recall-answer-text').hidden = !answerOpen;
-  byId('sprint-recall-solid').hidden = Boolean(choice);
-  byId('sprint-recall-retry').hidden = choice === 'retry';
+  const { title } = sprintRecall;
+  sprintRecall = updateRecallChoice(sprintRecall);
+  renderRecallControls(recallViews.sprint, sprintRecall);
   byId('sprint-recall-next').hidden = !reviewQueue.length || reviewQueue.some(({ problem }) => problem.title === title);
 
   const review = progress.recallSchedules().get(title);
@@ -637,37 +666,33 @@ function renderSprintRecall(reviewQueue) {
     sprintRecallFeedback();
     return;
   }
-  const label = review.source === 'attempt' ? 'Scheduled from Go attempt' : recallLabels[review.choice];
+  const label = review.source === 'attempt' ? 'Scheduled from Go attempt' : recallChoices[review.choice].label;
   const schedule = review.due <= Date.now() ? 'Due now' : 'Next review ' + recallDate.format(review.due);
   sprintRecallFeedback(label + ' · ' + schedule);
 }
 
 function useSprintRecall(action) {
   if (!sprintRecall) return;
-  const { title, choice, aid } = sprintRecall;
-  const aidRating = action === 'hint' ? 'hard' : action === 'answer' ? 'again' : null;
-  const nextAid = aidRating ? (aid === action ? null : action) : aid;
-  if (action === 'solid' && choice || action === 'retry' && choice === 'retry') return;
+  const current = updateRecallChoice(sprintRecall);
+  const next = transitionRecall(current, action);
+  if (next === current) return;
   recordStudyActivity();
-  const rating = aidRating ? (nextAid && shouldRateAid(aidRating, choice) ? aidRating : null) : action;
-  if (!rating) {
-    sprintRecall.aid = nextAid;
+  if (next.choice === current.choice) {
+    sprintRecall = next;
     renderSprintRecall(buildSprintDay(sprintViewDay, progress).review);
     return;
   }
   try {
-    if (!progress.sprint) progress.setSprintDay(sprintViewDay);
-    progress.rate(title, rating);
+    const review = progress.rate(next.title, next.choice, { day: sprintViewDay });
+    sprintRecall = { ...next, choice: review.choice };
   } catch (error) {
     sprintRecallFeedback(error.message, true);
     return;
   }
-  sprintRecall.choice = rating;
-  sprintRecall.aid = nextAid;
   renderSprint();
-  if (!aidRating) {
-    const next = byId('sprint-recall-next');
-    (next.hidden ? byId('sprint-question-title') : next).focus({ preventScroll: true });
+  if (action === 'solid' || action === 'retry') {
+    const advance = byId('sprint-recall-next');
+    (advance.hidden ? byId('sprint-question-title') : advance).focus({ preventScroll: true });
   }
 }
 
@@ -678,19 +703,33 @@ function focusSprintRecall() {
 }
 
 function reviewSprintQuestions(next = false) {
-  const { review } = buildSprintDay(sprintViewDay, progress);
-  const selected = !next && review.find(({ problem }) => problem.title === sprintRecall?.title);
+  const { review, due } = buildSprintDay(sprintViewDay, progress);
+  const selected = !next && (due.length ? due : review).find(({ problem }) => problem.title === sprintRecall?.title);
   const entry = selected || review[0];
   if (!entry) return;
-  const button = [...byId('sprint-question-grid').querySelectorAll('[data-day-question]')]
-    .find(tile => tile.dataset.dayQuestion === entry.problem.title);
-  inspectSprintQuestion(button, review);
-  focusSprintRecall();
+  selectSprintQuestion(entry.problem.title, review);
+}
+
+function renderSprintSchedule(due, scheduled) {
+  const groups = [due.length && quantity(due.length, 'due review'), scheduled.length && scheduled.length + ' scheduled'];
+  byId('sprint-schedule').hidden = !due.length && !scheduled.length;
+  byId('sprint-schedule-count').textContent = groups.filter(Boolean).join(' · ');
+  const entries = [...due, ...scheduled];
+  byId('sprint-schedule-list').replaceChildren(...entries.map(({ problem, schedule }, index) => {
+    const item = element('li');
+    const button = element('button', problem.title, 'button secondary');
+    button.type = 'button';
+    button.dataset.sprintScheduledQuestion = problem.title;
+    const status = element('span', undefined, 'muted');
+    status.append(index < due.length ? 'Due now' : insertRecallTime(schedule.due));
+    item.append(button, status);
+    return item;
+  }));
 }
 
 function renderSprint() {
   const model = buildSprintDay(sprintViewDay, progress);
-  const { day, totalCovered, covered, review, drills, mock, focus } = model;
+  const { day, totalCovered, covered, remaining, due, scheduled, review, drills, mock, focus } = model;
   const anchors = sprintAnchorRows(day);
   const anchorAttempts = anchors.filter(row => row.attempt).length;
   const finalDay = day.number === sprintDays.length;
@@ -699,13 +738,13 @@ function renderSprint() {
   const currentTask = session.mode === 'sprint' && session.day === day.number && activeCount
     ? session.task : null;
   const tasks = [
-    { key: 'review', pending: review.length, start: 'Review remaining questions', resume: 'Resume day review' },
+    { key: 'review', pending: review.length, start: due.length ? 'Review due questions' : 'Review remaining questions', resume: 'Resume day review' },
     { key: 'anchors', pending: anchors.length - anchorAttempts, start: 'Code anchor problems', resume: 'Resume Go anchors' },
     { key: 'mock', pending: finalDay && (mockInProgress || mock.length === 2), start: 'Start timed mock', resume: 'Resume timed mock' },
     { key: 'drills', pending: false, resume: 'Resume Go drills' }
   ];
   const active = tasks.find(task => task.key === currentTask);
-  const nextTask = active ?? tasks.find(task => task.pending);
+  const nextTask = due.length ? tasks[0] : active ?? tasks.find(task => task.pending);
 
   byId('sprint-total').textContent = totalCovered + ' / ' + problems.length + ' covered';
   byId('sprint-total-bar').max = problems.length;
@@ -721,10 +760,11 @@ function renderSprint() {
   const selected = day.cards.find(problem => problem.title === sprintRecall?.title) ?? review[0]?.problem ?? day.cards[0];
   renderQuestionTiles(questionGrid, day.cards, 'dayQuestion', {
     board: true,
-    pending: new Set(review.map(({ problem }) => problem.title))
+    uncovered: new Set(remaining.map(problem => problem.title))
   });
   inspectSprintQuestion([...questionGrid.querySelectorAll('[data-day-question]')]
     .find(button => button.dataset.dayQuestion === selected?.title), review);
+  renderSprintSchedule(due, scheduled);
   byId('sprint-anchor-count').textContent = anchorAttempts + ' of ' + anchors.length + ' attempted';
   byId('sprint-drill-count').textContent = quantity(drills.length, 'problem');
   byId('sprint-mock').hidden = !finalDay;
@@ -738,7 +778,7 @@ function renderSprint() {
   primary.hidden = !nextTask && finalDay;
   if (nextTask) {
     primary.dataset.sprintRun = nextTask.key;
-    primary.textContent = active ? nextTask.resume : nextTask.start;
+    primary.textContent = active?.key === nextTask.key ? nextTask.resume : nextTask.start;
   } else {
     delete primary.dataset.sprintRun;
     primary.textContent = 'Go to Day ' + (day.number + 1) + ' →';
@@ -812,7 +852,6 @@ function openPracticeSession(mode, task, entries, day = null) {
     day,
     cards: entries.map(entry => entry.problem),
     reasons: new Map(entries.map(({ problem, reason }) => [problem.title, reason])),
-    retries: new Set(),
     index: 0,
     deadline: task === 'mock' ? Date.now() + mockMinutes * 60_000 : null
   };
@@ -867,16 +906,24 @@ function setPage() {
     else link.removeAttribute('aria-current');
   }
   if (page === 'overview') updateDashboard();
-  if (page === 'sprint') renderSprint();
+  if (page === 'sprint') {
+    if (changed && sprintRecall?.choice && progress.reviews[sprintRecall.title]?.due <= Date.now()) sprintRecall = null;
+    renderSprint();
+  }
   if (page === 'concurrency') renderConcurrency();
   if (page === 'patterns') {
     updateDashboard();
     renderLibrary();
   }
   if (page === 'review') {
+    if (changed && session.recall?.choice && progress.reviews[session.recall.title]?.due <= Date.now()) session.recall = null;
     if (questionGridOpen) renderQuestionBrowser();
-    else if (refreshSprintReviewSession()) renderCard();
-    else renderCardProgress();
+    else if (refreshSprintReviewSession() || refreshTodayQueue() ||
+        byId('card-title').textContent !== currentStudyCard()?.title) renderCard();
+    else {
+      renderCardProgress();
+      renderDeckRecall();
+    }
   }
   if (changed && activePage) {
     notice('');
@@ -922,10 +969,23 @@ function reviewPlan(pattern) {
   return { due, newCards, cards };
 }
 
-function studyPattern(pattern, title, mode = 'browse') {
+function refreshTodayQueue() {
+  if (session.mode !== 'due') return false;
+  const { due, newCards } = reviewPlan(session.pattern);
+  const eligible = new Set(session.dueOnly ? due : [...due, ...newCards]);
+  const current = session.cards[session.index];
+  const cards = session.cards.filter(card => eligible.has(card) || card.title === session.firstTitle);
+  if (cards.length === session.cards.length) return false;
+  session.cards = cards;
+  session.index = Math.max(0, cards.indexOf(current));
+  return true;
+}
+
+function studyPattern(pattern, title, mode = 'browse', dueOnly = false) {
   questionGridOpen = false;
   const cards = pattern ? patternMap.get(pattern) : problems;
-  let queue = mode === 'due' ? reviewPlan(pattern).cards : cards;
+  const plan = mode === 'due' ? reviewPlan(pattern) : null;
+  let queue = plan ? (dueOnly ? plan.due.slice(0, sessionSize) : plan.cards) : cards;
   const first = mode === 'due' && title ? cards.find(card => card.title === title) : null;
   if (first) queue = [first, ...queue.filter(card => card !== first)].slice(0, sessionSize);
   session = {
@@ -935,51 +995,25 @@ function studyPattern(pattern, title, mode = 'browse') {
     index: title ? Math.max(0, queue.findIndex(card => card.title === title)) : 0,
     size: queue.length,
     reasons: new Map(),
-    retries: new Set()
+    dueOnly,
+    firstTitle: first?.title
   };
   byId('review-pattern').value = pattern;
   renderCard();
   showReview();
 }
 
-function shouldRateAid(choice, previousChoice = session.recallChoice) {
-  return !previousChoice || (choice === 'again' && (previousChoice === 'hard' || previousChoice === 'solid'));
-}
-
 function isCodingTask() {
   return isPracticeQueue() && sprintTasks[session.task].coding;
 }
 
-function showHint(open) {
-  byId('hint-text').hidden = !open;
-  byId('hint-action-label').textContent = open ? 'Hide hint' : 'Show hint';
-  byId('hint-interval').hidden = open || !shouldRateAid('hard');
-  byId('card-hint').setAttribute('aria-expanded', String(open));
-}
-
-function reveal(open) {
-  byId('answer').hidden = !open;
-  byId('answer-action-label').textContent = open ? 'Hide answer' : 'Reveal answer';
-  byId('answer-interval').hidden = open || !shouldRateAid('again');
-  byId('reveal').setAttribute('aria-expanded', String(open));
-  byId('card-hint').hidden = open;
-  if (open) showHint(false);
-  byId('recall-actions').hidden = session.task === 'mock';
-  byId('recall-independently').hidden = Boolean(session.recallChoice) || isCodingTask();
-  byId('recall-retry').hidden = session.recallChoice === 'retry' || isCodingTask();
-}
-
-function toggleHint() {
-  const open = byId('hint-text').hidden;
-  if (open && shouldRateAid('hard')) rateCard('hard');
-  showHint(open);
-  reveal(false);
-}
-
-function toggleAnswer() {
-  const open = byId('answer').hidden;
-  if (open && shouldRateAid('again')) rateCard('again');
-  reveal(open);
+function renderDeckRecall() {
+  const problem = currentStudyCard();
+  if (!problem) return;
+  session.recall = session.recall?.title === problem.title ? updateRecallChoice(session.recall)
+    : startRecall(problem.title, progress.reviews[problem.title]);
+  byId('card-retrieval-prompt').hidden = session.task === 'mock';
+  renderRecallControls(recallViews.deck, session.recall, { coding: isCodingTask(), mock: session.task === 'mock' });
 }
 
 function renderCardProgress() {
@@ -995,14 +1029,10 @@ function renderCardProgress() {
   const review = progress.recallSchedules().get(problem.title);
   const recall = byId('recall-status');
   recall.textContent = !review ? 'Not rated yet'
-    : (review.source === 'attempt' ? 'Scheduled from Go attempt' : recallLabels[review.choice ?? review.rating]) + ' · ';
+    : (review.source === 'attempt' ? 'Scheduled from Go attempt' : recallChoices[review.choice].label) + ' · ';
   if (review) {
     if (review.due <= Date.now()) recall.append('Due now');
-    else {
-      const due = element('time', recallDate.format(review.due));
-      due.dateTime = new Date(review.due).toISOString();
-      recall.append('Next review ', due);
-    }
+    else recall.append('Next review ', insertRecallTime(review.due));
   }
 
   const attempts = progress.attempts.filter(attempt => attempt.title === problem.title);
@@ -1017,9 +1047,6 @@ function renderCard(focus = false) {
   rememberPracticeSession();
   renderMockClock();
   const problem = currentStudyCard();
-  const sameCard = session.completed && byId('card-title').textContent === problem?.title;
-  const keepAnswer = sameCard && !byId('answer').hidden;
-  const keepHint = sameCard && !byId('hint-text').hidden;
   const concurrency = session.mode === 'concurrency';
   const task = isPracticeQueue() ? sprintTasks[session.task] : null;
   const taskLabel = concurrency ? (task.coding ? 'Concurrency drills' : 'Concurrency review') : task?.label;
@@ -1097,8 +1124,7 @@ function renderCard(focus = false) {
   const canContinue = session.completed && (session.mode === 'due' || isPracticeQueue());
   byId('next').disabled = !canContinue && session.index >= session.cards.length - 1;
   byId('next').textContent = canContinue && !session.cards.length ? 'Finish set' : 'Next →';
-  showHint(Boolean(keepHint));
-  reveal(Boolean(keepAnswer));
+  renderDeckRecall();
   if (focus) byId('card-title').focus();
 }
 
@@ -1106,7 +1132,7 @@ function moveCard(offset) {
   if (session.completed && (session.mode === 'due' || isPracticeQueue())) {
     if (offset < 0 && session.index === 0) return;
     session.completed = null;
-    session.recallChoice = null;
+    session.recall = null;
     if (offset < 0) session.index--;
     renderCard(true);
     return;
@@ -1114,53 +1140,51 @@ function moveCard(offset) {
   const index = session.index + offset;
   if (index < 0 || index >= session.cards.length) return;
   session.completed = null;
-  session.recallChoice = null;
+  session.recall = null;
   session.index = index;
   renderCard(true);
 }
 
-function advanceQueuedCard(retry = false) {
-  const [problem] = session.cards.splice(session.index, 1);
-  if (session.index >= session.cards.length) session.index = 0;
-  if (retry && session.cards.length && !session.retries.has(problem.title)) {
-    session.retries.add(problem.title);
-    session.reasons.set(problem.title, 'One more recall attempt after a miss in this set.');
-    session.cards.splice(Math.min(session.index + 3, session.cards.length), 0, problem);
-    return true;
-  }
-  return false;
-}
-
-function finishStudyCard(problem, { retry = false, focus = true } = {}) {
+function finishStudyCard(problem, { focus = true } = {}) {
   const previous = session.completed;
-  let willRetry = false;
   if (isSprintReview()) refreshSprintReviewSession();
-  else if (!previous && (session.mode === 'due' || isPracticeQueue())) willRetry = advanceQueuedCard(retry);
+  else if (!previous && (session.mode === 'due' || isPracticeQueue())) {
+    if (problem.title === session.firstTitle) delete session.firstTitle;
+    session.cards.splice(session.index, 1);
+    if (session.index >= session.cards.length) session.index = 0;
+  }
   session.completed = { problem };
   renderCard(focus);
   updateDashboard();
-  return willRetry;
 }
 
-function rateCard(choice) {
+function useDeckRecall(action) {
   const problem = currentStudyCard();
-  if (!problem) return;
+  if (!problem || !session.recall || session.task === 'mock') return;
+  const current = updateRecallChoice(session.recall);
+  const next = transitionRecall(current, action);
+  if (next === current) return;
+  if (next.choice === current.choice) {
+    session.recall = next;
+    renderDeckRecall();
+    return;
+  }
   try {
-    const review = progress.rate(problem.title, choice);
-    session.recallChoice = choice;
-    let retry = false;
+    const review = progress.rate(problem.title, next.choice);
+    session.recall = { ...next, choice: review.choice };
     if (isCodingTask()) {
       rememberPracticeSession();
       renderCardProgress();
+      renderDeckRecall();
       updateDashboard();
     } else {
-      retry = finishStudyCard(problem, { focus: false, retry: session.mode === 'due' && choice === 'again' });
+      finishStudyCard(problem, { focus: false });
     }
-    if (choice === 'solid' || choice === 'retry') {
-      const next = byId('next');
-      (next.disabled ? byId('card-title') : next).focus({ preventScroll: true });
+    if (action === 'solid' || action === 'retry') {
+      const advance = byId('next');
+      (advance.disabled ? byId('card-title') : advance).focus({ preventScroll: true });
     }
-    reviewFeedback(recallLabels[choice] + ' for ' + problem.title + '. ' + (retry ? 'Retry later in this set. ' : '') +
+    reviewFeedback(recallChoices[review.choice].label + ' for ' + problem.title + '. ' +
       'Next review ' + recallDate.format(review.due) + '.');
   } catch (error) {
     reviewFeedback(error.message, true);
@@ -1204,7 +1228,8 @@ function backupStatus(message, error = false) {
 }
 
 function renderMergedProgress(changes) {
-  sprintViewDay = progress.sprint?.day ?? sprintViewDay;
+  if (!changes || changes.sprint) sprintViewDay = progress.sprint?.day ?? sprintViewDay;
+  if (activePage !== 'review') refreshTodayQueue();
   updateDashboard();
   if (progress.storageScope !== null && progress.leetcodeProfile && (!changes || changes.profile)) {
     if (document.activeElement !== byId('leetcode-username')) {
@@ -1217,10 +1242,12 @@ function renderMergedProgress(changes) {
   if (activePage === 'sprint') renderSprint();
   if (activePage === 'concurrency') renderConcurrency();
   if (activePage === 'review') {
-    const dayQueueChanged = refreshSprintReviewSession();
     if (questionGridOpen) renderQuestionBrowser();
-    else if (dayQueueChanged) renderCard();
-    else renderCardProgress();
+    else if (refreshSprintReviewSession() || refreshTodayQueue()) renderCard();
+    else {
+      renderCardProgress();
+      renderDeckRecall();
+    }
   }
 }
 
@@ -1397,19 +1424,50 @@ async function recordStudyActivity() {
   if (await cloudStore.recordStudyActivity()) renderStudyCount();
 }
 
+function refreshTimedRecall(now = Date.now()) {
+  const since = lastRecallClock;
+  const schedules = progress.recallSchedules();
+  lastRecallClock = now;
+  const becameDue = schedule => Boolean(schedule && schedule.due > since && schedule.due <= now);
+  const crossed = now < since || [...schedules.values()].some(becameDue);
+  if (!crossed) return;
+  if (activePage === 'overview') renderTodayPractice();
+  if (activePage === 'sprint') {
+    if (becameDue(schedules.get(sprintRecall?.title))) {
+      sprintRecall = startRecall(sprintRecall.title, progress.reviews[sprintRecall.title], now);
+      byId('sprint-recall-go-details').open = false;
+    }
+    renderSprint();
+  }
+  if (activePage === 'concurrency') renderConcurrency();
+  if (activePage === 'review' && !questionGridOpen) {
+    if (becameDue(schedules.get(currentStudyCard()?.title))) {
+      session.recall = null;
+      byId('go-details').open = false;
+    }
+    renderCardProgress();
+    renderDeckRecall();
+  }
+}
+
 window.addEventListener('online', () => restoreCloudProgress(solveReturnInterval).then(renderStudyCount));
 window.addEventListener('storage', event => {
   if (cloudStore.configured && (event.key === cloudStore.sessionKey || event.key === null)) cloudSync.initialize();
+  const changes = progress.refreshFromStorage(event.key);
+  if (changes) renderMergedProgress(changes);
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') restoreCloudProgress(solveReturnInterval).then(renderStudyCount);
+  if (document.visibilityState !== 'visible') return;
+  refreshTimedRecall();
+  restoreCloudProgress(solveReturnInterval).then(renderStudyCount);
 });
 window.setInterval(() => {
-  if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-    cloudSync.syncNow();
-    refreshLeetCodeSolves();
-    renderStudyCount();
-  }
+  if (document.visibilityState !== 'visible') return;
+  refreshTimedRecall();
+  if (navigator.onLine === false) return;
+  cloudSync.syncNow();
+  refreshLeetCodeSolves();
+  renderStudyCount();
 }, 60_000);
 
 function solveCheckKey(profile) {
@@ -1619,6 +1677,7 @@ document.addEventListener('click', event => {
     const problem = concurrencyByTitle.get(button.dataset.concurrencyProblem);
     openPracticeSession('concurrency', 'review', [{ problem }]);
   } else if (button.dataset.action === 'today-practice') {
+    refreshTodayQueue();
     if (canResumeToday()) showReview();
     else studyPattern('', null, 'due');
   } else if (button.dataset.drillPattern) {
@@ -1627,19 +1686,20 @@ document.addEventListener('click', event => {
     studyPattern(byId('review-pattern').value, button.dataset.deckQuestion);
     byId('card-title').focus({ preventScroll: true });
   } else if (button.dataset.dayQuestion) {
-    inspectSprintQuestion(button, buildSprintDay(sprintViewDay, progress).review);
-    focusSprintRecall();
+    selectSprintQuestion(button.dataset.dayQuestion, buildSprintDay(sprintViewDay, progress).review);
+  } else if (button.dataset.sprintScheduledQuestion) {
+    selectSprintQuestion(button.dataset.sprintScheduledQuestion, buildSprintDay(sprintViewDay, progress).review);
   } else if (button.dataset.sprintRecall) {
     useSprintRecall(button.dataset.sprintRecall);
   } else if (button.dataset.action === 'review-due') {
-    studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due');
+    studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due', true);
   } else if (button.dataset.problem) {
     const problem = problemMap.get(button.dataset.problem);
     studyPattern(problem.pattern, problem.title);
   } else if (button.dataset.studyPattern) {
     studyPattern(button.dataset.studyPattern);
   } else if (button.dataset.rating) {
-    rateCard(button.dataset.rating);
+    useDeckRecall(button.dataset.rating);
   }
 });
 
@@ -1663,8 +1723,8 @@ byId('empty-action').addEventListener('click', () => {
 });
 byId('previous').addEventListener('click', () => moveCard(-1));
 byId('next').addEventListener('click', () => moveCard(1));
-byId('card-hint').addEventListener('click', toggleHint);
-byId('reveal').addEventListener('click', toggleAnswer);
+byId('card-hint').addEventListener('click', () => useDeckRecall('hint'));
+byId('reveal').addEventListener('click', () => useDeckRecall('answer'));
 byId('export').addEventListener('click', exportProgress);
 byId('import').addEventListener('click', () => byId('progress-file').click());
 byId('progress-file').addEventListener('change', event => {
@@ -1720,7 +1780,6 @@ attemptForm.addEventListener('submit', event => {
       renderSprint();
       if (sprintRecall?.title === title) sprintRecallFeedback(feedback);
     } else {
-      session.recallChoice ??= 'attempt';
       finishStudyCard(problem);
       reviewFeedback(feedback);
     }
@@ -1740,7 +1799,7 @@ document.addEventListener('keydown', event => {
   }
   if (event.key === ' ' && session.task !== 'mock') {
     event.preventDefault();
-    toggleAnswer();
+    useDeckRecall('answer');
     recordStudyActivity();
   }
 });

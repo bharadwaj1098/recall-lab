@@ -6,7 +6,6 @@ class PracticeProgress {
   static #version = 4;
   static #hour = 3_600_000;
   static #day = 24 * PracticeProgress.#hour;
-  static #reviewHours = { retry: 6, again: 24, hard: 72, solid: 168 };
   static #maxTimestamp = 8_640_000_000_000_000;
   static #ratings = new Set(['again', 'hard', 'solid']);
   static #ratingPriority = { again: 0, hard: 1, solid: 2 };
@@ -72,7 +71,7 @@ class PracticeProgress {
 
   recallSchedules() {
     const schedules = new Map(Object.entries(this.reviews).map(([title, review]) =>
-      [title, { ...review, choice: PracticeProgress.#reviewChoice(review), source: 'recall' }]));
+      [title, { ...review, choice: recallReviewChoice(review), source: 'recall' }]));
     const latestAttempts = new Map();
     for (const attempt of this.attempts) {
       if (schedules.has(attempt.title)) continue;
@@ -87,12 +86,6 @@ class PracticeProgress {
     return schedules;
   }
 
-  static #reviewChoice(review) {
-    const retry = review.rating === 'again' &&
-      review.due - review.updatedAt === PracticeProgress.#reviewHours.retry * PracticeProgress.#hour;
-    return retry ? 'retry' : review.rating;
-  }
-
   static #attemptSchedule({ at, outcome }) {
     const days = PracticeProgress.#attemptRecallDays[outcome];
     return {
@@ -103,8 +96,7 @@ class PracticeProgress {
     };
   }
 
-  dueCards(schedules = this.recallSchedules()) {
-    const now = Date.now();
+  dueCards(schedules = this.recallSchedules(), now = Date.now()) {
     const due = problem => schedules.get(problem.title)?.due ?? Number.MAX_SAFE_INTEGER;
     return this.problems
       .filter(problem => !schedules.has(problem.title) || due(problem) <= now)
@@ -136,20 +128,17 @@ class PracticeProgress {
       if (state.reviewed) reviewed++;
       if (state.solved) solved++;
 
-      const dueNow = !schedule || schedule.due <= now;
-      const recentMiss = review?.rating === 'again' && PracticeProgress.#reviewChoice(review) !== 'retry' &&
-        now - review.updatedAt <= 2 * PracticeProgress.#day;
-      if (dueNow) due++;
-      if (!dueNow && !recentMiss) continue;
-
-      const priority = recentMiss ? 0 : schedule ? 1 : 2;
-      const reason = recentMiss ? 'Missed recently. Try explaining the approach again.'
-        : schedule ? 'Spaced review is due.' : 'New concurrency card.';
-      candidates.push({ problem, reason, priority, dueAt: schedule?.due ?? Infinity });
+      if (schedule && schedule.due > now) continue;
+      due++;
+      candidates.push({
+        problem,
+        reason: schedule ? 'Spaced review is due.' : 'New concurrency card.',
+        dueAt: schedule?.due ?? Infinity
+      });
     }
 
     const review = candidates
-      .sort((a, b) => a.priority - b.priority || a.dueAt - b.dueAt)
+      .sort((a, b) => a.dueAt - b.dueAt)
       .slice(0, 8).map(({ problem, reason }) => ({ problem, reason }));
     return { reviewed, solved, due, review, drills: this.#extraDrills(states, now), states };
   }
@@ -205,34 +194,40 @@ class PracticeProgress {
     return drills;
   }
 
-  rate(title, choice) {
-    if (!this.titles.has(title) || typeof choice !== 'string' || !Object.hasOwn(PracticeProgress.#reviewHours, choice)) {
+  rate(title, choice, { day } = {}) {
+    if (!this.titles.has(title) || typeof choice !== 'string' || !Object.hasOwn(recallChoices, choice)) {
       throw new Error('Choose a problem and a review rating.');
     }
+    if (day !== undefined) PracticeProgress.#assertSprintDay(day);
 
     const state = this.#snapshot();
-    const hours = PracticeProgress.#reviewHours[choice];
-    const rating = choice === 'retry' ? 'again' : choice;
-    const updatedAt = Math.max(Date.now(), (state.reviews[title]?.updatedAt ?? 0) + 1);
-    const review = {
-      due: updatedAt + hours * PracticeProgress.#hour,
-      days: Math.ceil(hours / 24),
-      solid: rating === 'solid',
-      rating,
-      updatedAt
-    };
+    const now = Date.now();
+    const previous = state.reviews[title];
+    if (previous?.due > now && !recallGradeEscalates(recallReviewChoice(previous), choice)) {
+      this.#restoreState(state);
+      return previous;
+    }
+    const review = buildRecallReview(choice, previous, now);
+    if (!state.sprint && day !== undefined) {
+      state.sprint = Object.freeze({ day, startedAt: now, updatedAt: now });
+    }
 
     state.reviews[title] = review;
-    state.recallEvents.push(Object.freeze({ id: PracticeProgress.#eventId(), title, rating, at: updatedAt }));
+    state.recallEvents.push(Object.freeze({
+      id: PracticeProgress.#eventId(), title, rating: review.rating, at: review.updatedAt, choice
+    }));
     this.#save(state);
     return review;
   }
 
-  setSprintDay(day) {
+  static #assertSprintDay(day) {
     if (!Number.isInteger(day) || day < 1 || day > 7) {
       throw new Error('Choose a sprint day from 1 to 7.');
     }
+  }
 
+  setSprintDay(day) {
+    PracticeProgress.#assertSprintDay(day);
     const state = this.#snapshot();
     if (state.sprint?.day !== day) {
       const now = Date.now();
@@ -330,6 +325,12 @@ class PracticeProgress {
     const changes = this.#merge(state, incoming);
     this.#save(state, notify);
     return changes;
+  }
+
+  refreshFromStorage(key) {
+    if (key !== this.#activeStorageKey) return null;
+    const { changes } = this.reconcileCloudData(null);
+    return Object.values(changes).some(Boolean) ? changes : null;
   }
 
   reconcileCloudData(data) {
@@ -520,7 +521,7 @@ class PracticeProgress {
       atlasHistory: this.#normalizeHistory(data.atlasHistory),
       leetcodeProfile: PracticeProgress.#normalizeProfile(data.leetcodeProfile),
       sprint: PracticeProgress.#normalizeSprint(data.sprint),
-      recallEvents: Array.isArray(data.recallEvents) ? data.recallEvents.map(event => this.#normalizeRecallEvent(event)).filter(Boolean) : []
+      recallEvents: Array.isArray(data.recallEvents) ? data.recallEvents.map(event => this.#normalizeRecallEvent(event, state.reviews)).filter(Boolean) : []
     });
     if (PracticeProgress.#isRecord(data.leetcodeSolves)) {
       for (const [username, rows] of Object.entries(data.leetcodeSolves)) {
@@ -612,7 +613,11 @@ class PracticeProgress {
       const updatedAt = PracticeProgress.#isTimestamp(review.updatedAt) && review.updatedAt > 0
         ? review.updatedAt
         : Math.max(0, review.due - review.days * PracticeProgress.#day);
-      normalized[title] = { due: review.due, days: review.days, solid: rating === 'solid', rating, updatedAt };
+      const choice = recallReviewChoice({ ...review, rating, updatedAt });
+      normalized[title] = { due: review.due, days: review.days, solid: rating === 'solid', rating, updatedAt, choice };
+      if (choice === 'solid' && Number.isInteger(review.stage) && review.stage >= 0 && review.stage <= 2) {
+        normalized[title].stage = review.stage;
+      }
     }
     return normalized;
   }
@@ -627,12 +632,16 @@ class PracticeProgress {
     return Object.freeze({ id, title, outcome, minutes, explained, at });
   }
 
-  #normalizeRecallEvent(event) {
+  #normalizeRecallEvent(event, reviews) {
     if (!PracticeProgress.#isRecord(event)) return null;
     const { id, title, rating, at } = event;
     if (typeof id !== 'string' || id.length < 1 || id.length > 128 || !this.titles.has(title) ||
         !PracticeProgress.#ratings.has(rating) || !PracticeProgress.#isTimestamp(at)) return null;
-    return Object.freeze({ id, title, rating, at });
+    const review = reviews[title];
+    const choice = typeof event.choice === 'string' && Object.hasOwn(recallChoices, event.choice)
+      ? recallReviewChoice({ choice: event.choice, rating })
+      : review?.updatedAt === at && review.rating === rating ? recallReviewChoice(review) : null;
+    return Object.freeze({ id, title, rating, at, ...(choice && { choice }) });
   }
 
   static #normalizeSprint(sprint) {
@@ -668,11 +677,18 @@ class PracticeProgress {
       state.attempts.push(attempt);
       added.attempts++;
     }
-    const recallIds = new Set(state.recallEvents.map(event => event.id));
+    const recallIndices = new Map(state.recallEvents.map((event, index) => [event.id, index]));
     for (const event of incoming.recallEvents ?? []) {
-      if (recallIds.has(event.id)) continue;
-      recallIds.add(event.id);
-      state.recallEvents.push(event);
+      const index = recallIndices.get(event.id);
+      if (index !== undefined) {
+        const existing = state.recallEvents[index];
+        if (existing.choice || !event.choice || existing.title !== event.title ||
+            existing.rating !== event.rating || existing.at !== event.at) continue;
+        state.recallEvents[index] = event;
+      } else {
+        recallIndices.set(event.id, state.recallEvents.length);
+        state.recallEvents.push(event);
+      }
       added.recallEvents++;
     }
     const sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
@@ -714,7 +730,7 @@ class PracticeProgress {
   static #compareReviews(left, right) {
     return left.updatedAt - right.updatedAt || right.due - left.due ||
       PracticeProgress.#ratingPriority[right.rating] - PracticeProgress.#ratingPriority[left.rating] ||
-      right.days - left.days;
+      right.days - left.days || (left.stage ?? -1) - (right.stage ?? -1);
   }
 
   static #isRecord(value) {

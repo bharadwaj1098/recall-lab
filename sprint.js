@@ -69,7 +69,7 @@ function sprintEvidence(progress, now) {
   }
   for (const event of progress.recallEvents ?? []) {
     if (event.at >= startedAt) covered.add(event.title);
-    if (event.rating === 'again' && now - event.at <= 7 * sprintDayMillis) {
+    if ((event.choice ?? event.rating) === 'again' && now - event.at <= 7 * sprintDayMillis) {
       recentMisses.set(event.title, (recentMisses.get(event.title) ?? 0) + 1);
     }
   }
@@ -92,8 +92,10 @@ function sprintEvidence(progress, now) {
 
   for (const problem of problems) {
     const review = progress.reviews[problem.title];
-    if (review && review.rating !== 'solid' && now - review.updatedAt <= 7 * sprintDayMillis) {
-      const weight = review.rating === 'again' ? 3 + Math.min(recentMisses.get(problem.title) ?? 0, 2) : 1;
+    const choice = recallReviewChoice(review);
+    if (choice && choice !== 'solid' && now - review.updatedAt <= 7 * sprintDayMillis) {
+      const weight = choice === 'again' ? 3 + Math.min(recentMisses.get(problem.title) ?? 0, 2)
+        : choice === 'retry' ? 2 : 1;
       recordGap(recallGaps, problem, weight, review.updatedAt);
     }
     const attempt = latestAttempts.get(problem.title);
@@ -111,17 +113,14 @@ function sprintEvidence(progress, now) {
   };
 }
 
-function sprintReviewCards(remaining, evidence, reviews, now) {
+function sprintReviewCards(remaining, due, evidence) {
+  const dueTitles = new Set(due.map(({ problem }) => problem.title));
   const weakPatterns = new Set([...evidence.recallGaps, ...evidence.codingGaps].map(gap => gap.pattern));
-  return remaining.map(problem => {
-    const review = reviews[problem.title];
-    if (review?.rating === 'again' && now - review.updatedAt <= 2 * sprintDayMillis) {
-      return { problem, reason: 'Missed recently', priority: 3 };
-    }
-    if (review && review.due <= now) return { problem, reason: 'Due for spaced recall', priority: 2 };
-    if (weakPatterns.has(problem.pattern)) return { problem, reason: 'A pattern you’ve struggled with', priority: 1 };
-    return { problem, reason: '', priority: 0 };
-  }).sort((a, b) => b.priority - a.priority);
+  const coverage = remaining.filter(problem => !dueTitles.has(problem.title)).map(problem => ({
+    problem,
+    reason: weakPatterns.has(problem.pattern) ? 'A pattern you’ve struggled with' : ''
+  }));
+  return [...due, ...coverage.sort((left, right) => Number(Boolean(right.reason)) - Number(Boolean(left.reason)))];
 }
 
 function sprintDrills(day, evidence) {
@@ -191,6 +190,19 @@ function buildSprintDay(dayNumber, progress, now = Date.now()) {
   const day = sprintDays[dayNumber - 1] ?? sprintDays[0];
   const evidence = sprintEvidence(progress, now);
   const remaining = day.cards.filter(problem => !evidence.covered.has(problem.title));
+  const schedules = progress.recallSchedules();
+  const due = [];
+  const scheduled = [];
+  for (const problem of day.cards) {
+    const schedule = schedules.get(problem.title);
+    if (!schedule) continue;
+    if (schedule.due <= now) due.push({ problem, schedule, reason: 'Due for spaced recall' });
+    else scheduled.push({ problem, schedule, reason: 'Recall scheduled' });
+  }
+  const byDue = (left, right) => left.schedule.due - right.schedule.due;
+  due.sort(byDue);
+  scheduled.sort(byDue);
+  const future = new Set(scheduled.map(({ problem }) => problem.title));
   const { codingGaps, recallGaps } = evidence;
   const signals = [];
   if (recallGaps.length) signals.push('Recall focus: ' + recallGaps[0].pattern + '. Say the clue and key step before you reveal the answer.');
@@ -200,7 +212,9 @@ function buildSprintDay(dayNumber, progress, now = Date.now()) {
     covered: day.cards.length - remaining.length,
     totalCovered: problems.filter(problem => evidence.covered.has(problem.title)).length,
     remaining,
-    review: sprintReviewCards(remaining, evidence, progress.reviews, now),
+    due,
+    scheduled,
+    review: sprintReviewCards(remaining.filter(problem => !future.has(problem.title)), due, evidence),
     drills: sprintDrills(day, evidence),
     mock: sprintMockCards(day, evidence, progress.reviews),
     focus: signals.join(' ') || 'Review the day’s flashcards, then try the anchor problems in Go.'

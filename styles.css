@@ -223,6 +223,9 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r
 .sprint-day { padding: 6px 9px; font-size: 12px; }
 #sprint .sprint-day[aria-pressed="true"] { background: var(--paper-selection); border-color: var(--paper-accent); color: var(--paper-accent); }
 .sprint-options > summary { font-weight: 650; }
+.sprint-schedule-count { margin-inline-start: 7px; color: var(--muted); font-size: 12px; font-weight: 400; }
+#sprint-schedule-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+#sprint-schedule-list button { padding: 4px 7px; text-align: left; }
 .sprint-options > p { margin: 8px 0; font-size: 13px; }
 .sprint-options > .text-link { display: inline-block; margin-top: 10px; }
 .sprint-options .sprint-task-actions, #sprint-mock { margin-top: 10px; }
@@ -323,6 +326,7 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r
 .card-links { margin: 17px 0 22px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .card-answer-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 .card-answer-actions .button { flex-direction: column; gap: 1px; }
+.recall-prompt { margin-bottom: 6px; color: var(--muted); font-size: 12px; }
 .card-answer-actions small { font-size: 11px; font-weight: 500; }
 .flashcard .card-hint-text { padding: 10px 12px; border-left: 3px solid var(--paper-accent); background: var(--paper-selection); color: var(--ink); }
 #answer { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }

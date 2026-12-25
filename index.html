@@ -5,18 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=day-board-16">
+  <link rel="stylesheet" href="./styles.css?v=spaced-recall-20">
   <script defer src="./catalog.js?v=problem-solutions-18"></script>
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
   <script defer src="./atlas-history.js"></script>
-  <script defer src="./progress.js?v=recall-choices-11"></script>
-  <script defer src="./sprint.js?v=question-grid-10"></script>
+  <script defer src="./recall.js?v=spaced-recall-20"></script>
+  <script defer src="./progress.js?v=spaced-recall-20"></script>
+  <script defer src="./sprint.js?v=spaced-recall-20"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-solves-3"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=day-board-14"></script>
   <script defer src="./cloud-sync.js?v=leetcode-sign-in-13"></script>
-  <script defer src="./app.js?v=reveal-reschedules-19"></script>
+  <script defer src="./app.js?v=spaced-recall-20"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -176,7 +177,7 @@
             <span class="muted">Choose a question</span>
           </div>
           <div id="sprint-question-grid"></div>
-          <p class="muted" id="sprint-coverage-note" hidden>A check mark means you rated recall or logged a Go attempt during the plan.</p>
+          <p class="muted" id="sprint-coverage-note" hidden>A check mark means you rated recall or logged a Go attempt during the plan. Covered questions can still come due.</p>
           <button class="button secondary" type="button" data-sprint-run="review">Review remaining questions</button>
         </article>
 
@@ -195,9 +196,10 @@
               <a class="text-link" id="sprint-question-leetcode" target="_blank" rel="noopener noreferrer">LeetCode ↗</a>
               <button class="button secondary" id="sprint-log-attempt" type="button" aria-haspopup="dialog">Log Go attempt</button>
             </div>
-            <div class="card-answer-actions sprint-recall-actions" role="group" aria-label="Recall choices">
+            <p class="recall-prompt">Before you reveal, name the pattern and explain why its key step works.</p>
+            <div class="card-answer-actions sprint-recall-actions" id="sprint-recall-actions" role="group" aria-label="Recall choices">
               <button class="button primary" id="sprint-recall-solid" type="button" data-sprint-recall="solid">
-                Log recall <small>Recalled it · in 7 days</small>
+                Log recall <small>Without hints</small>
               </button>
               <button class="button secondary" id="sprint-recall-retry" type="button" data-sprint-recall="retry">
                 Retry <small>In 6 hours</small>
@@ -224,6 +226,11 @@
             <p class="review-feedback sprint-recall-feedback" id="sprint-recall-feedback" role="status" hidden></p>
             <button class="button secondary sprint-recall-next" id="sprint-recall-next" type="button" hidden>Next question →</button>
           </article>
+
+          <details class="panel sprint-options" id="sprint-schedule" hidden>
+            <summary>Spaced recall <span class="sprint-schedule-count" id="sprint-schedule-count"></span></summary>
+            <ul class="sprint-problem-list" id="sprint-schedule-list"></ul>
+          </details>
 
           <details class="panel sprint-options">
             <summary>Drills</summary>
@@ -368,6 +375,7 @@
             <a class="text-link" id="concurrency-editor" href="https://go.dev/play/" target="_blank" rel="noopener noreferrer" hidden>Open Go Playground ↗</a>
             <button class="button secondary" id="log" type="button">Log Go attempt</button>
           </div>
+          <p class="recall-prompt" id="card-retrieval-prompt">Before you reveal, name the pattern and explain why its key step works.</p>
           <div class="card-answer-actions" id="recall-actions" role="group" aria-label="Recall choices">
             <button class="button secondary" id="card-hint" type="button" aria-expanded="false" aria-controls="hint-text">
               <span id="hint-action-label">Show hint</span><small id="hint-interval">In 3 days</small>
@@ -376,7 +384,7 @@
               <span id="answer-action-label">Reveal answer</span><small id="answer-interval">Tomorrow</small>
             </button>
             <button class="button primary" id="recall-independently" data-rating="solid" type="button">
-              Recalled it <small>In 7 days</small>
+              Recalled it <small>Without hints</small>
             </button>
             <button class="button secondary" id="recall-retry" data-rating="retry" type="button">
               Retry <small>In 6 hours</small>
