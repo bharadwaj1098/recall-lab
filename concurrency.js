@@ -32,7 +32,7 @@ func Squares(values []int) []int {
     title: "Give each goroutine its own input",
     pattern: "Goroutine lifetimes",
     difficulty: "Easy",
-    prompt: "A loop updates one name variable declared outside the loop, then starts a goroutine that reads it. Diagnose the bug and write NameLengths(names []string) []int without sharing that variable between goroutines.",
+    prompt: "A loop updates one name variable declared outside the loop, then starts a goroutine that reads it. Diagnose the bug and write NameLengths(names []string) []int to return each name’s byte length without sharing that variable between goroutines.",
     checks: [
       "Each goroutine gets the name from the iteration that started it.",
       "Return lengths in input order after all work completes.",
@@ -407,7 +407,7 @@ func RunTasks(parent context.Context, tasks []func(context.Context) error) error
     ],
     clue: "You want the first of several results. Once you have it, the other sends are no longer useful.",
     idea: "Derive a cancelable context and defer cancel so every return path signals the replicas. Use a buffered result and make sends selectable on cancellation. A replica itself must honor its context for its computation to stop promptly.",
-    example: "If A returns before B and the parent is still active, return A’s result and signal B to stop. B can exit even if it already finished its computation.",
+    example: "If A publishes its result first and the parent is still active, return A’s result and signal B to stop. B can exit even if it already finished its computation.",
     go: `// Import "context" and "errors".
 func FirstReplica(parent context.Context, replicas []func(context.Context) string) (string, error) {
     if len(replicas) == 0 {

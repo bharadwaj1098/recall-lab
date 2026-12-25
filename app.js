@@ -346,7 +346,7 @@ function renderLibrary() {
     const review = element('button', 'Study this pattern', 'button secondary');
     review.type = 'button';
     review.dataset.studyPattern = pattern.name;
-    detail.append(element('p', patternGuide[pattern.name].clue, 'muted'), review);
+    detail.append(element('p', patternClues[pattern.name], 'muted'), review);
     for (const problem of cards) {
       const problemRow = element('div', undefined, 'problem-row');
       const info = element('div');
@@ -580,13 +580,12 @@ function inspectSprintQuestion(button, reviewQueue) {
   if (sprintRecall?.title !== problem.title) {
     sprintRecall = { title: problem.title, choice: null, aid: null };
     const card = flashcardDetails[problem.slug];
-    const guide = patternGuide[problem.pattern];
     byId('sprint-question-prompt').textContent = card.prompt;
     byId('sprint-recall-hint-text').textContent = card.cue;
     byId('sprint-recall-clue').textContent = card.cue;
     byId('sprint-recall-walkthrough').textContent = card.walkthrough;
-    byId('sprint-recall-idea').textContent = guide.idea;
-    byId('sprint-recall-go').textContent = guide.go;
+    byId('sprint-recall-idea').textContent = card.idea;
+    byId('sprint-recall-go').textContent = card.go;
     byId('sprint-recall-go-details').open = false;
   }
   for (const tile of byId('sprint-question-grid').querySelectorAll('[data-day-question]')) {
@@ -1051,15 +1050,14 @@ function renderCard(focus = false) {
     if (focus) byId('empty-action').focus();
     return;
   }
-  const guide = concurrency ? problem : patternGuide[problem.pattern];
-  const card = concurrency ? null : flashcardDetails[problem.slug];
+  const card = concurrency ? problem : flashcardDetails[problem.slug];
   byId('card-counter').textContent = task || session.mode === 'due'
     ? quantity(session.cards.length, task?.coding ? 'problem' : 'card') +
       (isSprintReview() ? ' left for Day ' + session.day : ' left in this set')
     : 'Card ' + (session.index + 1) + ' of ' + session.cards.length;
-  byId('front-copy').textContent = concurrency ? problem.prompt : card.prompt;
-  byId('card-sample').hidden = !card;
-  byId('card-sample-input').textContent = card?.sample ?? '';
+  byId('front-copy').textContent = card.prompt;
+  byId('card-sample').hidden = concurrency;
+  byId('card-sample-input').textContent = card.sample ?? '';
   const taskNote = session.task === 'mock'
     ? 'Budget up to 35 minutes. Code from a blank editor, then log your attempt.'
     : task?.coding ? 'Try it in Go before using the hint or revealing the answer.' : '';
@@ -1086,12 +1084,13 @@ function renderCard(focus = false) {
     leetcodeLink.setAttribute('aria-label', problem.title + ' on LeetCode (opens in new tab)');
   }
   byId('answer-pattern').textContent = problem.pattern;
-  byId('answer-clue').textContent = card?.cue ?? guide.clue;
-  byId('hint-text').textContent = card?.cue ?? guide.clue;
-  byId('answer-idea').textContent = guide.idea;
+  byId('answer-clue').textContent = concurrency ? card.clue : card.cue;
+  byId('hint-text').textContent = concurrency ? card.clue : card.cue;
+  byId('answer-idea').textContent = card.idea;
   byId('answer-example-label').textContent = concurrency ? 'Worked example' : 'Walk through the input';
-  byId('answer-example').textContent = card?.walkthrough ?? problem.example;
-  byId('answer-go').textContent = guide.go;
+  byId('answer-example').textContent = concurrency ? card.example : card.walkthrough;
+  byId('answer-go').textContent = card.go;
+  byId('go-details-label').textContent = concurrency ? 'Go example' : 'Go solution';
   byId('go-details').open = false;
   byId('previous').disabled = session.index === 0;
   byId('next').parentElement.classList.toggle('study-nav-complete', Boolean(session.completed));
