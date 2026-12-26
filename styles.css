@@ -289,6 +289,12 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r
 .pattern-detail { padding: 10px 14px 13px; border-top: 1px solid var(--line); }
 .pattern-detail > .muted { margin-bottom: 7px; font-size: 13px; }
 .pattern-detail .problem-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.problem-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-top: 4px; }
+.problem-meta span { margin-top: 0; }
+.problem-row .problem-solve-status {
+  padding: 1px 6px; border: 1px solid var(--tile-border, var(--line)); border-radius: var(--radius);
+  background: var(--tile-bg, var(--white)); color: var(--tile-ink, var(--ink));
+}
 .problem-actions { display: flex; align-items: center; flex-shrink: 0; gap: 12px; }
 
 .review-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; }

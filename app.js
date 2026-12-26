@@ -393,12 +393,25 @@ function problemLink(problem) {
   return link;
 }
 
+const libraryAttemptStatuses = {
+  solo: { rank: 3, label: 'Solo Go solve logged', solveState: 'logged' },
+  hinted: { rank: 2, label: 'Solved in Go with help', solveState: 'logged' },
+  stuck: { rank: 1, label: 'Couldn’t finish in Go', solveState: 'unsolved' }
+};
+
 function renderLibrary() {
   const term = byId('library-search').value.toLowerCase().trim();
   const questionCount = byId('library-question-count').value;
   const list = byId('pattern-list');
   const expanded = new Set([...list.querySelectorAll('details[open]')].map(row => row.dataset.pattern));
-  const solo = new Set(progress.attempts.filter(attempt => attempt.outcome === 'solo').map(attempt => attempt.title));
+  const bestAttempts = new Map();
+  for (const { title, outcome } of progress.attempts) {
+    const status = libraryAttemptStatuses[outcome];
+    if (status.rank > (bestAttempts.get(title)?.rank ?? 0)) bestAttempts.set(title, status);
+  }
+  const showSolveColors = progress.storageScope !== null;
+  const schedules = progress.recallSchedules();
+  const now = Date.now();
   const rows = [];
   let matched = 0;
 
@@ -426,9 +439,21 @@ function renderLibrary() {
     for (const problem of cards) {
       const problemRow = element('div', undefined, 'problem-row');
       const info = element('div');
-      const status = solo.has(problem.title) ? ' · Solo solve logged'
-        : deckHistory.has(problem.title) ? ' · Solved on LeetCode' : '';
-      info.append(element('strong', problem.title), element('span', problem.difficulty + status));
+      const attempt = bestAttempts.get(problem.title);
+      const leetCodeOnly = showSolveColors && attempt?.solveState !== 'logged' && deckHistory.has(problem.title);
+      const label = leetCodeOnly ? 'Solved on LeetCode · no Go solve logged' : attempt?.label ?? 'No solve logged';
+      const status = element('span', label, 'problem-solve-status');
+      if (showSolveColors) status.dataset.solveState = leetCodeOnly ? 'unlogged' : attempt?.solveState ?? 'unsolved';
+      const meta = element('div', undefined, 'problem-meta');
+      meta.append(element('span', problem.difficulty), status);
+      const schedule = schedules.get(problem.title);
+      if (schedule) {
+        const due = schedule.due <= now;
+        const recall = element('span', due ? 'Recall due now' : 'Next recall ', 'problem-recall-status');
+        if (!due) recall.append(insertRecallTime(schedule.due));
+        meta.append(recall);
+      }
+      info.append(element('strong', problem.title), meta);
       const actions = element('div', undefined, 'problem-actions');
       const card = element('button', 'Flashcard', 'button secondary');
       card.type = 'button';
@@ -1616,6 +1641,7 @@ function refreshTimedRecall(now = Date.now()) {
     renderSprint();
   }
   if (activePage === 'concurrency') renderConcurrency();
+  if (activePage === 'patterns') renderLibrary();
   if (activePage === 'review' && !questionGridOpen) {
     if (becameDue(schedules.get(currentStudyCard()?.title))) {
       session.recall = null;
