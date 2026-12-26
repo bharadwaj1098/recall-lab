@@ -271,7 +271,9 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r
 .field { display: block; font-size: 13px; font-weight: 650; }
 .field input, .field select, .field textarea { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 7px 10px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--white); color: var(--ink); font-weight: 400; }
 .field textarea { resize: vertical; }
-.library-tools .field { width: min(100%, 350px); }
+.library-filters { display: flex; flex: 1 1 410px; flex-wrap: wrap; align-items: end; gap: 12px; }
+.library-filters .field { min-width: 125px; }
+.library-search-field { flex: 1 1 220px; max-width: 350px; }
 .pattern-list { display: grid; gap: 7px; }
 .pattern {
   border-radius: var(--radius); border: 1px solid var(--line); background: var(--paper); overflow: clip;
