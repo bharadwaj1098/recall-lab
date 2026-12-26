@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
   <link rel="manifest" href="./recall-lab.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=pattern-status-25">
+  <link rel="stylesheet" href="./styles.css?v=pattern-sort-26">
   <script defer src="./catalog.js?v=problem-solutions-18"></script>
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
@@ -20,7 +20,7 @@
   <script defer src="./cloud-store.js?v=daily-practice-23"></script>
   <script defer src="./cloud-sync.js?v=undo-logs-22"></script>
   <script defer src="./recall-reminders.js?v=daily-practice-23"></script>
-  <script defer src="./app.js?v=pattern-status-25"></script>
+  <script defer src="./app.js?v=pattern-sort-26"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -334,16 +334,10 @@
         <h1 id="patterns-title" tabindex="-1">Pattern library</h1>
         <p class="muted">See the questions in each pattern and which ones you've solved in Go without hints.</p>
       </header>
-      <div class="library-tools">
-        <div class="library-filters">
-          <label class="field library-search-field">Find a pattern or question <input id="library-search" type="search" placeholder="e.g. sliding window"></label>
-          <label class="field">Question count
-            <select id="library-question-count">
-              <option value="">Any count</option>
-            </select>
-          </label>
-        </div>
-        <p id="library-count" class="muted" role="status"></p>
+      <div class="library-sort">
+        <button type="button" data-library-sort="name" aria-controls="pattern-list">Pattern <span aria-hidden="true">↑</span></button>
+        <button type="button" data-library-sort="total" aria-controls="pattern-list">Questions <span aria-hidden="true">↕</span></button>
+        <p id="library-count" class="muted"></p>
       </div>
       <div id="pattern-list" class="pattern-list"></div>
     </section>

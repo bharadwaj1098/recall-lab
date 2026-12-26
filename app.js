@@ -399,9 +399,32 @@ const libraryAttemptStatuses = {
   stuck: { rank: 1, label: 'Couldn’t finish in Go', solveState: 'unsolved' }
 };
 
+const librarySortLabels = {
+  name: { label: 'Pattern', ascending: 'A to Z', descending: 'Z to A' },
+  total: { label: 'Questions', ascending: 'fewest first', descending: 'most first' }
+};
+const librarySortButtons = document.querySelectorAll('[data-library-sort]');
+let librarySort = { key: 'name', direction: 1 };
+
 function renderLibrary() {
-  const term = byId('library-search').value.toLowerCase().trim();
-  const questionCount = byId('library-question-count').value;
+  const { key, direction } = librarySort;
+  for (const button of librarySortButtons) {
+    const column = button.dataset.librarySort;
+    const { label, ascending, descending } = librarySortLabels[column];
+    const active = column === key;
+    const nextOrder = active && direction === 1 ? descending : ascending;
+    const currentOrder = direction === 1 ? ascending : descending;
+    button.toggleAttribute('data-active', active);
+    button.querySelector('span').textContent = active ? (direction === 1 ? '↑' : '↓') : '↕';
+    button.setAttribute('aria-label', active
+      ? label + ', sorted ' + currentOrder + '. Sort ' + nextOrder
+      : label + ', sort ' + nextOrder);
+  }
+
+  const patterns = [...dashboardMetrics.patterns].sort((a, b) => {
+    const nameOrder = a.name.localeCompare(b.name);
+    return key === 'total' ? direction * (a.total - b.total) || nameOrder : direction * nameOrder;
+  });
   const list = byId('pattern-list');
   const expanded = new Set([...list.querySelectorAll('details[open]')].map(row => row.dataset.pattern));
   const bestAttempts = new Map();
@@ -413,18 +436,15 @@ function renderLibrary() {
   const schedules = progress.recallSchedules();
   const now = Date.now();
   const rows = [];
-  let matched = 0;
+  let totalQuestions = 0;
 
-  for (const pattern of dashboardMetrics.patterns) {
-    if (questionCount && String(pattern.total) !== questionCount) continue;
-    const cards = patternMap.get(pattern.name).filter(problem =>
-      pattern.name.toLowerCase().includes(term) || problem.title.toLowerCase().includes(term));
-    if (!cards.length) continue;
-    matched += cards.length;
+  for (const pattern of patterns) {
+    const cards = patternMap.get(pattern.name);
+    totalQuestions += pattern.total;
 
     const row = element('details', undefined, 'pattern');
     row.dataset.pattern = pattern.name;
-    row.open = Boolean(term) || expanded.has(pattern.name);
+    row.open = expanded.has(pattern.name);
     const summary = element('summary');
     const solved = element('div', undefined, 'pattern-solved');
     solved.append(element('span', pattern.independent + ' / ' + pattern.total + ' solo solves'),
@@ -466,9 +486,8 @@ function renderLibrary() {
     row.append(summary, detail);
     rows.push(row);
   }
-  byId('library-count').textContent = quantity(rows.length, 'pattern') + ' · ' + quantity(matched, 'question');
+  byId('library-count').textContent = quantity(rows.length, 'pattern') + ' · ' + quantity(totalQuestions, 'question');
   list.replaceChildren(...rows);
-  if (!rows.length) list.append(element('p', 'No matches. Try a different search or question count.', 'muted'));
 }
 
 const deckSolveLabels = {
@@ -1401,8 +1420,6 @@ function renderProgressScope() {
   if (dialog.open) dialog.close();
   if (historyDialog.open) historyDialog.close();
   historyForm.reset();
-  byId('library-search').value = '';
-  byId('library-question-count').value = '';
   byId('leetcode-username').value = progress.storageScope === null ? '' : progress.leetcodeProfile?.username ?? '';
   byId('profile-summary').hidden = true;
   byId('profile-summary').replaceChildren();
@@ -1923,15 +1940,13 @@ byId('start-sprint').addEventListener('click', event => {
     byId('sprint-day-title').focus();
   }
 });
-byId('library-search').addEventListener('input', renderLibrary);
-const libraryQuestionCount = byId('library-question-count');
-const questionCounts = new Set([...patternMap.values()].map(cards => cards.length));
-for (const count of [...questionCounts].sort((a, b) => a - b)) {
-  const option = element('option', quantity(count, 'question'));
-  option.value = String(count);
-  libraryQuestionCount.append(option);
+for (const button of librarySortButtons) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.librarySort;
+    librarySort = { key, direction: key === librarySort.key ? -librarySort.direction : 1 };
+    renderLibrary();
+  });
 }
-libraryQuestionCount.addEventListener('change', renderLibrary);
 byId('review-pattern').addEventListener('change', () => {
   if (questionGridOpen) renderQuestionBrowser();
   else browseQuestions();
