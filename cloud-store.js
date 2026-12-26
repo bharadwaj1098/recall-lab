@@ -95,6 +95,15 @@ class RecallCloudStore {
     return Number.isSafeInteger(count) && count >= 0 ? count : null;
   }
 
+  async reminderPreference(action, parameters, accountId) {
+    const client = await this.#client();
+    const { data: { session } } = await client.auth.getSession();
+    if (session?.user.id !== accountId) throw new Error('Sign in again to manage recall reminders.');
+    const { data, error } = await client.rpc('recall_lab_push_' + action, parameters).abortSignal(AbortSignal.timeout(8_000));
+    if (error) throw new Error('Could not reach recall reminders. Try again in a moment.');
+    return data;
+  }
+
   async #studyRpc(name) {
     if (!this.configured) return null;
     try {

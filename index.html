@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=undo-logs-22">
+  <link rel="manifest" href="./recall-lab.webmanifest">
+  <link rel="stylesheet" href="./styles.css?v=daily-practice-23">
   <script defer src="./catalog.js?v=problem-solutions-18"></script>
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
@@ -13,11 +14,13 @@
   <script defer src="./recall.js?v=spaced-recall-20"></script>
   <script defer src="./progress.js?v=undo-logs-22"></script>
   <script defer src="./sprint.js?v=spaced-recall-20"></script>
+  <script defer src="./daily-practice.js?v=daily-practice-23"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-backoff-21"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
-  <script defer src="./cloud-store.js?v=day-board-14"></script>
+  <script defer src="./cloud-store.js?v=daily-practice-23"></script>
   <script defer src="./cloud-sync.js?v=undo-logs-22"></script>
-  <script defer src="./app.js?v=undo-logs-22"></script>
+  <script defer src="./recall-reminders.js?v=daily-practice-23"></script>
+  <script defer src="./app.js?v=daily-practice-23"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -25,7 +28,7 @@
     <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">R</span>Recall Lab</a>
     <p class="deck-name">NeetCode 150 <span>Go</span></p>
     <nav aria-label="Workspace">
-      <a href="#overview" data-page="overview"><span aria-hidden="true">◫</span> Overview</a>
+      <a href="#overview" data-page="overview"><span aria-hidden="true">◫</span> Today</a>
       <a href="#sprint" data-page="sprint"><span aria-hidden="true">▦</span> 7-day plan</a>
       <a href="#concurrency" data-page="concurrency"><span aria-hidden="true">⇄</span> Go concurrency</a>
       <a href="#patterns" data-page="patterns"><span aria-hidden="true">▤</span> Pattern library</a>
@@ -47,21 +50,35 @@
     <div id="notice" class="notice" role="status" hidden></div>
 
     <section id="overview" class="page" aria-labelledby="overview-title">
-      <header class="hero">
+      <header class="hero today-hero">
         <div class="hero-heading">
           <p class="kicker">NeetCode 150 in Go</p>
           <h1 id="overview-title" tabindex="-1">Today’s practice</h1>
         </div>
-        <dl class="hero-stats">
-          <div><dt>Reviews due</dt><dd id="due-count">—</dd></div>
-          <div><dt>New cards</dt><dd id="new-count">—</dd></div>
-        </dl>
         <div class="hero-practice">
-          <p class="hero-copy" id="today-queue"></p>
+          <p class="hero-copy" id="today-queue" role="status"></p>
           <div class="hero-actions">
-            <button class="button primary" data-action="today-practice" id="today-start" type="button">Start today’s practice</button>
-            <a class="button hero-secondary" href="#sprint">Open 7-day plan <span aria-hidden="true">→</span></a>
+            <button class="button primary" data-action="today-practice" id="today-start" type="button" hidden></button>
+            <button class="button secondary" data-action="review-due" id="today-extra-reviews" type="button" hidden>Review more</button>
           </div>
+          <div class="today-reminders">
+            <p id="today-next-recall" hidden></p>
+            <button class="text-link" id="today-reminders" type="button" hidden>Enable recall reminders</button>
+            <p id="today-reminder-status" role="status"></p>
+          </div>
+        </div>
+        <div class="panel today-plan" aria-label="Today’s queue">
+          <section aria-labelledby="today-reviews-label">
+            <h2 id="today-reviews-label">Spaced recall</h2>
+            <p id="today-review-detail" class="muted"></p>
+            <ul id="today-review-list"></ul>
+            <a class="text-link" id="today-concurrency-due" href="#concurrency" hidden></a>
+          </section>
+          <section aria-labelledby="today-go-label">
+            <h2 id="today-go-label">Go practice</h2>
+            <p id="today-go-title" hidden></p>
+            <p id="today-go-reason" class="muted"></p>
+          </section>
         </div>
       </header>
 

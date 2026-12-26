@@ -64,7 +64,7 @@ let dashboardMetrics;
 let deckHistory = new Map();
 
 function isPracticeQueue() {
-  return session.mode === 'sprint' || session.mode === 'concurrency';
+  return session.mode === 'sprint' || session.mode === 'concurrency' || session.mode === 'today';
 }
 
 function isSprintReview() {
@@ -267,25 +267,45 @@ function renderRevisits() {
   }));
 }
 
-function canResumeToday() {
-  return session.mode === 'due' && !session.pattern && !session.dueOnly && !session.firstTitle && session.cards.length > 0;
-}
-
 function renderTodayPractice() {
-  const { due, newCards, cards } = reviewPlan();
-  byId('due-count').textContent = due.length;
-  byId('new-count').textContent = newCards.length;
-  const resume = canResumeToday();
+  const now = Date.now();
+  const { dueCount, reviews, drill, nextDue, completedReviews, completedDrill } = buildDailyPractice(progress, now);
+  const reviewDetail = !dueCount ? 'No NeetCode reviews are due.'
+    : !reviews.length ? quantity(dueCount, 'review') + ' can roll over to tomorrow.'
+      : reviews.length < dueCount ? reviews.length + ' of ' + dueCount + ' due in today’s queue.'
+      : quantity(dueCount, 'review') + ' due.';
+  byId('today-review-detail').textContent = reviewDetail;
+  const list = byId('today-review-list');
+  list.hidden = !reviews.length;
+  list.replaceChildren(...reviews.map(({ problem, reason }) => {
+    const item = element('li');
+    item.append(element('strong', problem.title), element('p', reason, 'muted'));
+    return item;
+  }));
+  const drillTitle = byId('today-go-title');
+  drillTitle.hidden = !drill;
+  drillTitle.textContent = drill?.problem.title ?? '';
+  byId('today-go-reason').textContent = drill?.reason ?? (completedDrill ? 'Go attempt logged today.'
+    : dueCount > reviews.length ? 'Go practice is paused while reviews are backed up.' : 'No Go problem queued.');
+  byId('today-queue').textContent = reviews.length ? 'Start with recall. Try to explain your approach before you reveal the answer.'
+    : drill ? 'Try one problem in Go, then log how it went.'
+      : completedReviews || completedDrill ? 'You’ve finished today’s practice.' : 'You’re caught up for now.';
+
   const start = byId('today-start');
-  start.disabled = !resume && !cards.length;
-  start.textContent = resume ? 'Resume today’s practice' : 'Start today’s practice';
-  const reviewCount = Math.min(due.length, cards.length);
-  const counts = [
-    reviewCount && quantity(reviewCount, 'due review'),
-    cards.length > reviewCount && quantity(cards.length - reviewCount, 'new card')
-  ].filter(Boolean);
-  byId('today-queue').textContent = resume ? quantity(session.cards.length, 'card') + ' left in this set.'
-    : counts.length ? 'Next set · ' + counts.join(' and ') : 'You’re caught up for today.';
+  start.hidden = !reviews.length && !drill;
+  start.textContent = reviews.length ? 'Review ' + quantity(reviews.length, 'card') : 'Start Go practice';
+  byId('today-extra-reviews').hidden = !!reviews.length || !dueCount;
+
+  const schedules = progress.recallSchedules();
+  const concurrencyDue = concurrencyCards.map(({ title }) => schedules.get(title)?.due).filter(Number.isFinite);
+  const concurrencyCount = concurrencyDue.filter(due => due <= now).length;
+  const concurrencyLink = byId('today-concurrency-due');
+  concurrencyLink.hidden = !concurrencyCount;
+  concurrencyLink.textContent = quantity(concurrencyCount, 'concurrency review') + ' due ↗';
+  const upcoming = Math.min(nextDue ?? Infinity, ...concurrencyDue.filter(due => due > now));
+  const next = byId('today-next-recall');
+  next.hidden = !Number.isFinite(upcoming);
+  if (!next.hidden) next.replaceChildren('Next scheduled recall ', insertRecallTime(upcoming));
 }
 
 function renderStarDrills(metrics) {
@@ -557,6 +577,7 @@ function rememberPracticeSession() {
       mode: session.mode,
       task: session.task,
       day: session.day,
+      date: session.date,
       titles: session.cards.map(problem => problem.title),
       reasons: [...session.reasons],
       index: session.index,
@@ -576,7 +597,8 @@ function restorePracticeSession() {
     const task = mode === 'sprint' && saved.task === 'coverage' ? 'review' : saved.task;
     if (mode === 'sprint' && (!progress.sprint || !Object.hasOwn(sprintTasks, task) || !sprintDays[saved.day - 1])) return;
     if (mode === 'concurrency' && !['review', 'drills'].includes(saved.task)) return;
-    if (mode !== 'sprint' && mode !== 'concurrency') return;
+    if (mode === 'today' && (!['review', 'drills'].includes(task) || saved.date !== new Date().toDateString())) return;
+    if (!['sprint', 'concurrency', 'today'].includes(mode)) return;
     const catalog = mode === 'concurrency' ? concurrencyByTitle : problemMap;
     const cards = saved.titles.map(title => catalog.get(title)).filter(Boolean);
     const completed = catalog.get(saved.completed?.title);
@@ -584,13 +606,14 @@ function restorePracticeSession() {
       mode,
       task,
       day: saved.day,
+      date: saved.date,
       cards,
       reasons: new Map(saved.reasons),
       index: Number.isInteger(saved.index) && saved.index >= 0 && saved.index < cards.length ? saved.index : 0,
       completed: completed ? { problem: completed } : null,
       deadline: Number.isFinite(saved.deadline) ? saved.deadline : null
     };
-    refreshSprintReviewSession();
+    refreshReviewSession();
   } catch {
     // A malformed queue does not block the saved plan from loading.
   }
@@ -614,14 +637,12 @@ function renderMockClock() {
   tick();
 }
 
-function refreshSprintReviewSession() {
-  if (!isSprintReview()) return false;
+function replaceReviewQueue(entries) {
   const current = session.cards[session.index];
-  const { review } = buildSprintDay(session.day, progress);
-  const cards = review.map(entry => entry.problem);
+  const cards = entries.map(({ problem }) => problem);
   const changed = cards.length !== session.cards.length || cards.some((card, index) => card !== session.cards[index]);
   session.cards = cards;
-  session.reasons = new Map(review.map(({ problem, reason }) => [problem.title, reason]));
+  session.reasons = new Map(entries.map(({ problem, reason }) => [problem.title, reason]));
   session.index = Math.max(0, cards.indexOf(current));
   return changed;
 }
@@ -869,6 +890,7 @@ function openPracticeSession(mode, task, entries, day = null) {
     mode,
     task,
     day,
+    date: mode === 'today' ? new Date().toDateString() : undefined,
     cards: entries.map(entry => entry.problem),
     reasons: new Map(entries.map(({ problem, reason }) => [problem.title, reason])),
     index: 0,
@@ -937,7 +959,7 @@ function setPage() {
   if (page === 'review') {
     if (changed && session.recall?.choice && progress.reviews[session.recall.title]?.due <= Date.now()) session.recall = null;
     if (questionGridOpen) renderQuestionBrowser();
-    else if (refreshSprintReviewSession() || refreshTodayQueue() ||
+    else if (refreshReviewSession() ||
         byId('card-title').textContent !== currentStudyCard()?.title) renderCard();
     else {
       renderCardProgress();
@@ -988,7 +1010,9 @@ function reviewPlan(pattern) {
   return { due, newCards, cards };
 }
 
-function refreshTodayQueue() {
+function refreshReviewSession() {
+  if (isSprintReview()) return replaceReviewQueue(buildSprintDay(session.day, progress).review);
+  if (session.mode === 'today' && session.task === 'review') return replaceReviewQueue(buildDailyPractice(progress).reviews);
   if (session.mode !== 'due') return false;
   const { due, newCards } = reviewPlan(session.pattern);
   const eligible = new Set(session.dueOnly ? due : [...due, ...newCards]);
@@ -1068,15 +1092,17 @@ function renderCard(focus = false) {
   renderMockClock();
   const problem = currentStudyCard();
   const concurrency = session.mode === 'concurrency';
+  const today = session.mode === 'today';
   const task = isPracticeQueue() ? sprintTasks[session.task] : null;
-  const taskLabel = concurrency ? (task.coding ? 'Concurrency drills' : 'Concurrency review') : task?.label;
-  const backText = concurrency ? 'Back to Go concurrency' : 'Back to the 7-day plan';
+  const taskLabel = concurrency ? (task.coding ? 'Concurrency drills' : 'Concurrency review')
+    : today ? (task.coding ? 'Go practice' : 'Spaced recall') : task?.label;
+  const backText = concurrency ? 'Back to Go concurrency' : today ? 'Back to today’s practice' : 'Back to the 7-day plan';
   const backLink = byId('review-practice-back');
-  backLink.href = concurrency ? '#concurrency' : '#sprint';
+  backLink.href = today ? '#overview' : concurrency ? '#concurrency' : '#sprint';
   backLink.textContent = '← ' + backText;
   byId('neetcode-review-tools').hidden = concurrency;
   byId('review-sprint-bar').hidden = questionGridOpen || !task;
-  byId('review-sprint-info').textContent = concurrency ? taskLabel : task ? 'Day ' + session.day + ' · ' + taskLabel : '';
+  byId('review-sprint-info').textContent = concurrency || today ? taskLabel : task ? 'Day ' + session.day + ' · ' + taskLabel : '';
   byId('question-browser').hidden = !questionGridOpen;
   byId('study').hidden = questionGridOpen || !problem;
   byId('empty-study').hidden = questionGridOpen || Boolean(problem);
@@ -1167,7 +1193,7 @@ function moveCard(offset) {
 
 function finishStudyCard(problem, { focus = true } = {}) {
   const previous = session.completed;
-  if (isSprintReview()) refreshSprintReviewSession();
+  if (isSprintReview() || (session.mode === 'today' && session.task === 'review')) refreshReviewSession();
   else if (!previous && (session.mode === 'due' || isPracticeQueue())) {
     if (problem.title === session.firstTitle) delete session.firstTitle;
     session.cards.splice(session.index, 1);
@@ -1182,7 +1208,10 @@ function restoreCompletedReview() {
   const problem = session.completed?.problem;
   if (!problem) return false;
 
-  if (isSprintReview()) refreshSprintReviewSession();
+  if (isSprintReview() || (session.mode === 'today' && session.task === 'review')) refreshReviewSession();
+  else if (session.mode === 'today' && session.task === 'drills') {
+    if (!buildDailyPractice(progress).completedDrill && !session.cards.includes(problem)) session.cards.push(problem);
+  }
   else if (session.mode === 'due' || (session.mode === 'concurrency' && session.task === 'review')) {
     const schedule = progress.recallSchedules().get(problem.title);
     const eligible = schedule ? schedule.due <= Date.now() : !session.dueOnly;
@@ -1315,7 +1344,7 @@ function renderMergedProgress(changes) {
     if (restoredReview && activePage !== 'review') renderCard();
   }
   if (!changes || changes.sprint) sprintViewDay = progress.sprint?.day ?? sprintViewDay;
-  if (activePage !== 'review') refreshTodayQueue();
+  if (activePage !== 'review') refreshReviewSession();
   updateDashboard();
   if (progress.storageScope !== null && progress.leetcodeProfile && (!changes || changes.profile)) {
     if (document.activeElement !== byId('leetcode-username')) {
@@ -1329,7 +1358,7 @@ function renderMergedProgress(changes) {
   if (activePage === 'concurrency') renderConcurrency();
   if (activePage === 'review') {
     if (questionGridOpen) renderQuestionBrowser();
-    else if (restoredReview || refreshSprintReviewSession() || refreshTodayQueue()) renderCard();
+    else if (restoredReview || refreshReviewSession()) renderCard();
     else {
       renderCardProgress();
       renderDeckRecall();
@@ -1369,12 +1398,66 @@ function renderProgressScope() {
 
 const cloudDialog = byId('cloud-dialog');
 const cloudStore = new RecallCloudStore(recallCloudConfig);
+const recallReminders = new RecallReminders(cloudStore);
+let reminderAccount;
+let reminderEnabled = false;
+let reminderChange = null;
 const cloudButtons = {
   'cloud-sign-in': 'signIn',
   'cloud-sync-now': 'syncNow',
   'cloud-retry': 'initialize',
   'cloud-sign-out': 'signOut'
 };
+
+function renderReminderPreference(enabled, message = '', actionable = true) {
+  const button = byId('today-reminders');
+  reminderEnabled = enabled;
+  button.hidden = !actionable;
+  button.textContent = enabled ? 'Turn off recall reminders' : 'Enable recall reminders';
+  byId('today-reminder-status').textContent = message || (enabled ? 'Browser reminders are on for this device.' : 'Get a browser alert when recall is due.');
+}
+
+async function refreshReminderPreference(accountId) {
+  if (reminderAccount === accountId) return;
+  reminderAccount = accountId;
+  if (!accountId) {
+    renderReminderPreference(false, 'Sign in with GitHub to get recall reminders when the site is closed.', false);
+    return;
+  }
+  if (!RecallReminders.supported || Notification.permission === 'denied') {
+    renderReminderPreference(false, RecallReminders.supported
+      ? 'Allow notifications in your browser settings to get recall reminders.'
+      : 'Open Recall Lab in a browser that supports Web Push to get reminders.', false);
+    return;
+  }
+  renderReminderPreference(false, 'Checking recall reminders…', false);
+  try {
+    const enabled = await recallReminders.enabled(accountId);
+    if (reminderAccount === accountId) renderReminderPreference(enabled);
+  } catch (error) {
+    if (reminderAccount === accountId) renderReminderPreference(false, error.message);
+  }
+}
+
+byId('today-reminders').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const accountId = reminderAccount;
+  if (!accountId || !cloudSync.hasVerifiedAccount || reminderChange) return;
+  button.disabled = true;
+  const enabling = !reminderEnabled;
+  reminderChange = enabling ? recallReminders.enable(accountId) : recallReminders.disable(accountId);
+  try {
+    const enabled = Boolean(await reminderChange);
+    if (reminderAccount !== accountId) return;
+    const declined = enabling && !enabled;
+    renderReminderPreference(enabled, declined ? 'Allow browser notifications to get recall reminders.' : '', Notification.permission !== 'denied');
+  } catch (error) {
+    if (reminderAccount === accountId) renderReminderPreference(reminderEnabled, error.message);
+  } finally {
+    reminderChange = null;
+    button.disabled = false;
+  }
+});
 
 function renderStarSync(state, account) {
   const status = byId('star-sync-status');
@@ -1410,6 +1493,7 @@ function renderCloudStatus({ state, message, account, connected }) {
   sidebarAccount.title = sidebarAccount.textContent;
 
   const profileEnabled = cloudSync.hasVerifiedAccount;
+  if (profileEnabled || state === 'signed-out' || state === 'unconfigured') refreshReminderPreference(profileEnabled ? account.id : null);
   byId('profile-tools').hidden = !profileEnabled;
   byId('profile-description').textContent = profileEnabled
     ? 'Save your username once to sync recent accepted solves to your star map.'
@@ -1477,6 +1561,10 @@ for (const [id, action] of Object.entries(cloudButtons)) {
     const button = event.currentTarget;
     button.disabled = true;
     try {
+      if (action === 'signOut' && reminderAccount) {
+        if (reminderChange) await reminderChange.catch(() => {});
+        await recallReminders.disable(reminderAccount).catch(() => {});
+      }
       await cloudSync[action]();
     } catch (error) {
       notice(error.message, true);
@@ -1515,7 +1603,7 @@ function refreshTimedRecall(now = Date.now()) {
   const schedules = progress.recallSchedules();
   lastRecallClock = now;
   const becameDue = schedule => Boolean(schedule && schedule.due > since && schedule.due <= now);
-  const crossed = now < since || [...schedules.values()].some(becameDue);
+  const crossed = now < since || new Date(since).toDateString() !== new Date(now).toDateString() || [...schedules.values()].some(becameDue);
   if (!crossed) return;
   if (activePage === 'overview') renderTodayPractice();
   if (activePage === 'sprint') {
@@ -1531,8 +1619,11 @@ function refreshTimedRecall(now = Date.now()) {
       session.recall = null;
       byId('go-details').open = false;
     }
-    renderCardProgress();
-    renderDeckRecall();
+    if (session.mode === 'today' && refreshReviewSession()) renderCard();
+    else {
+      renderCardProgress();
+      renderDeckRecall();
+    }
   }
 }
 
@@ -1768,9 +1859,9 @@ document.addEventListener('click', event => {
     const problem = concurrencyByTitle.get(button.dataset.concurrencyProblem);
     openPracticeSession('concurrency', 'review', [{ problem }]);
   } else if (button.dataset.action === 'today-practice') {
-    refreshTodayQueue();
-    if (canResumeToday()) showReview();
-    else studyPattern('', null, 'due');
+    const { reviews, drill } = buildDailyPractice(progress);
+    if (reviews.length) openPracticeSession('today', 'review', reviews);
+    else if (drill) openPracticeSession('today', 'drills', [drill]);
   } else if (button.dataset.drillPattern) {
     studyPattern(button.dataset.drillPattern, button.dataset.startProblem, 'due');
   } else if (button.dataset.deckQuestion) {
@@ -1811,7 +1902,7 @@ byId('review-pattern').addEventListener('change', () => {
 });
 byId('browse').addEventListener('click', browseQuestions);
 byId('empty-action').addEventListener('click', () => {
-  if (isPracticeQueue()) location.hash = session.mode;
+  if (isPracticeQueue()) location.hash = session.mode === 'today' ? 'overview' : session.mode;
   else browseQuestions();
 });
 byId('previous').addEventListener('click', () => moveCard(-1));

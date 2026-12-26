@@ -84,10 +84,17 @@ h1 { font-size: clamp(31px, 4vw, 52px); font-weight: 550; letter-spacing: -.065e
 .hero-heading { grid-area: title; }
 .hero-practice { grid-area: practice; }
 .hero-copy { margin-bottom: 12px; color: var(--muted); }
-.hero-stats { grid-area: counts; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.hero-stats div { display: flex; flex-direction: column-reverse; gap: 4px; padding: clamp(9px, 1.7vw, 18px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
-.hero-stats dt { font-size: 12px; color: var(--muted); }
-.hero-stats dd { font-size: 25px; line-height: 1.1; letter-spacing: -.04em; font-weight: 740; }
+.today-hero { grid-template-columns: minmax(0, 1fr) minmax(240px, 1fr); }
+.today-plan { grid-area: counts; }
+.today-plan section + section { border-top: 1px solid var(--line); padding-top: 13px; margin-top: 13px; }
+.today-plan h2 { font-size: 16px; margin-bottom: 4px; }
+.today-plan p, .today-plan li { font-size: 13px; }
+.today-plan ul { margin: 8px 0 0; padding-left: 18px; }
+.today-plan li + li { margin-top: 3px; }
+#today-go-title { font-weight: 650; }
+.today-reminders { display: grid; justify-items: start; gap: 3px; margin-top: 17px; color: var(--muted); font-size: 12px; }
+.today-reminders button { background: transparent; border: 0; padding: 4px 0; }
+#today-reminder-status:empty { display: none; }
 .button {
   display: inline-flex; justify-content: center; align-items: center; gap: 8px;
   border: 1px solid transparent; border-radius: var(--radius); padding: 9px 13px;
@@ -97,8 +104,8 @@ h1 { font-size: clamp(31px, 4vw, 52px); font-weight: 550; letter-spacing: -.065e
 .primary { background: var(--paper-accent); color: #fff; }
 .primary:hover:not(:disabled) { background: var(--accent-hover); }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.secondary, .hero-secondary { background: transparent; color: var(--ink); border-color: var(--control-border); }
-.secondary:hover:not(:disabled), .hero-secondary:hover { background: var(--paper-selection); }
+.secondary { background: transparent; color: var(--ink); border-color: var(--control-border); }
+.secondary:hover:not(:disabled) { background: var(--paper-selection); }
 .text-link { color: var(--paper-accent); text-decoration: underline; text-underline-offset: 3px; font-weight: 630; font-size: 13px; }
 .text-link:hover { color: var(--accent-hover); }
 .muted { color: var(--muted); }
@@ -378,7 +385,6 @@ dialog .check { display: flex; align-items: baseline; gap: 7px; font-size: 13px;
   .hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "counts" "practice"; }
 }
 @media (max-width: 460px) {
-  .hero-stats dd { font-size: 21px; }
   .pattern > summary { grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px 9px; }
   .pattern-solved { grid-row: 2; grid-column: 1/-1; }
   .problem-actions { gap: 6px; flex-direction: column; align-items: end; }

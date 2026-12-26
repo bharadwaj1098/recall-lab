@@ -1,0 +1,10 @@
+{
+  "id": "./",
+  "name": "Recall Lab",
+  "short_name": "Recall Lab",
+  "start_url": "./#overview",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fffefa",
+  "theme_color": "#fffefa"
+}
