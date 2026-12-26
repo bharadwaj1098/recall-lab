@@ -1,6 +1,7 @@
 class PracticeProgress {
   #scope = null;
   #leetcodeSolves;
+  #revertedLogs;
   static #format = 'recall-lab-progress';
   static #storageKey = 'recall-lab-progress-v4-tracks';
   static #version = 4;
@@ -207,14 +208,16 @@ class PracticeProgress {
       this.#restoreState(state);
       return previous;
     }
-    const review = buildRecallReview(choice, previous, now);
+    const eventId = PracticeProgress.#eventId();
+    const review = Object.freeze({ ...buildRecallReview(choice, previous, now), eventId });
     if (!state.sprint && day !== undefined) {
       state.sprint = Object.freeze({ day, startedAt: now, updatedAt: now });
     }
 
     state.reviews[title] = review;
     state.recallEvents.push(Object.freeze({
-      id: PracticeProgress.#eventId(), title, rating: review.rating, at: review.updatedAt, choice
+      id: eventId, title, rating: review.rating, at: review.updatedAt, choice,
+      previous: previous ?? null, review
     }));
     this.#save(state);
     return review;
@@ -258,16 +261,83 @@ class PracticeProgress {
     return attempt;
   }
 
+  latestLog(title, kind) {
+    return PracticeProgress.#latestLog(this, title, kind);
+  }
+
+  undoLog(title, kind, expectedId) {
+    const state = this.#snapshot();
+    const log = PracticeProgress.#latestLog(state, title, kind);
+    if (!log || log.id !== expectedId) {
+      this.#restoreState(state);
+      return false;
+    }
+
+    const { id } = log;
+    const reversion = { kind, title, id };
+    if (kind === 'recall') {
+      const { due, rating, updatedAt } = state.reviews[title];
+      Object.assign(reversion, {
+        at: updatedAt, due, rating,
+        previous: Object.hasOwn(log, 'previous') ? log.previous : PracticeProgress.#earlierRecall(state, log)
+      });
+    }
+    this.#merge(state, { reviews: {}, attempts: [], revertedLogs: [this.#normalizeLogReversion(reversion)] });
+    this.#save(state);
+    return true;
+  }
+
+  static #latestLog(state, title, kind) {
+    if (kind === 'attempt') {
+      let latest = null;
+      for (const attempt of state.attempts) {
+        if (attempt.title === title && (!latest || PracticeProgress.#compareAttempts(attempt, latest) > 0)) latest = attempt;
+      }
+      return latest;
+    }
+    if (kind !== 'recall' || !Object.hasOwn(state.reviews, title)) return null;
+
+    const review = state.reviews[title];
+    const { updatedAt: at, rating, due, eventId } = review;
+    const event = PracticeProgress.#recallEvent(state.recallEvents, title, review);
+    return {
+      ...event, id: eventId ?? event?.id ?? PracticeProgress.#legacyReviewId(at, rating, due),
+      title, at, rating, choice: recallReviewChoice(review)
+    };
+  }
+
+  static #recallEvent(events, title, { eventId, updatedAt, rating }) {
+    return events.find(item => item.title === title &&
+      (eventId ? item.id === eventId : item.at === updatedAt && item.rating === rating));
+  }
+
+  static #legacyReviewId(at, rating, due) {
+    return ['legacy-review', at, rating, due].join(':');
+  }
+
+  static #earlierRecall(state, log) {
+    const events = state.recallEvents.filter(event => event.title === log.title && event.at < log.at)
+      .sort(PracticeProgress.#compareAttempts);
+    let previous = null;
+    for (const event of events) {
+      if (previous?.updatedAt === event.at) continue;
+      const review = event.review ?? buildRecallReview(event.choice ?? event.rating, previous, event.at);
+      previous = { ...review, updatedAt: event.at, eventId: event.id };
+    }
+    return previous;
+  }
+
   exportData() {
     return PracticeProgress.#serialize(this.#snapshot());
   }
 
-  static #serialize({ leetcodeSolves, ...state }) {
+  static #serialize({ leetcodeSolves, revertedLogs, ...state }) {
     return {
       format: PracticeProgress.#format,
       version: PracticeProgress.#version,
       exportedAt: new Date().toISOString(),
       ...state,
+      ...(revertedLogs.length ? { revertedLogs } : {}),
       ...(Object.keys(leetcodeSolves).length ? { leetcodeSolves } : {})
     };
   }
@@ -275,7 +345,7 @@ class PracticeProgress {
   guestBackup() {
     const state = this.#readGuestSaved();
     if (!state || !(Object.keys(state.reviews).length || state.attempts.length || state.atlasHistory?.length ||
-        state.leetcodeProfile || state.sprint || state.recallEvents?.length)) return null;
+        state.leetcodeProfile || state.sprint || state.recallEvents?.length || state.revertedLogs?.length)) return null;
     return { format: PracticeProgress.#format, version: PracticeProgress.#version, ...state };
   }
 
@@ -463,7 +533,8 @@ class PracticeProgress {
       leetcodeSolves: Object.assign(Object.create(null), this.#leetcodeSolves),
       leetcodeProfile: this.leetcodeProfile,
       sprint: this.sprint,
-      recallEvents: [...this.recallEvents]
+      recallEvents: [...this.recallEvents],
+      revertedLogs: [...this.#revertedLogs]
     };
   }
 
@@ -497,6 +568,7 @@ class PracticeProgress {
     this.leetcodeProfile = state?.leetcodeProfile ?? null;
     this.sprint = state?.sprint ?? null;
     this.recallEvents = state?.recallEvents ?? [];
+    this.#revertedLogs = state?.revertedLogs ?? [];
   }
 
   #decode(data) {
@@ -513,7 +585,8 @@ class PracticeProgress {
       leetcodeSolves: Object.create(null),
       leetcodeProfile: null,
       sprint: null,
-      recallEvents: []
+      recallEvents: [],
+      revertedLogs: []
     };
     this.#merge(state, {
       reviews: {},
@@ -521,7 +594,8 @@ class PracticeProgress {
       atlasHistory: this.#normalizeHistory(data.atlasHistory),
       leetcodeProfile: PracticeProgress.#normalizeProfile(data.leetcodeProfile),
       sprint: PracticeProgress.#normalizeSprint(data.sprint),
-      recallEvents: Array.isArray(data.recallEvents) ? data.recallEvents.map(event => this.#normalizeRecallEvent(event, state.reviews)).filter(Boolean) : []
+      recallEvents: Array.isArray(data.recallEvents) ? data.recallEvents.map(event => this.#normalizeRecallEvent(event, state.reviews)).filter(Boolean) : [],
+      revertedLogs: Array.isArray(data.revertedLogs) ? data.revertedLogs.map(log => this.#normalizeLogReversion(log)).filter(Boolean) : []
     });
     if (PracticeProgress.#isRecord(data.leetcodeSolves)) {
       for (const [username, rows] of Object.entries(data.leetcodeSolves)) {
@@ -606,20 +680,41 @@ class PracticeProgress {
   #normalizeReviews(reviews) {
     const normalized = {};
     for (const [title, review] of Object.entries(reviews)) {
-      if (!this.titles.has(title) || !PracticeProgress.#isRecord(review)) continue;
-      if (!PracticeProgress.#isTimestamp(review.due) || !Number.isInteger(review.days) || review.days < 1) continue;
-
-      const rating = PracticeProgress.#ratings.has(review.rating) ? review.rating : review.solid === true ? 'solid' : 'again';
-      const updatedAt = PracticeProgress.#isTimestamp(review.updatedAt) && review.updatedAt > 0
-        ? review.updatedAt
-        : Math.max(0, review.due - review.days * PracticeProgress.#day);
-      const choice = recallReviewChoice({ ...review, rating, updatedAt });
-      normalized[title] = { due: review.due, days: review.days, solid: rating === 'solid', rating, updatedAt, choice };
-      if (choice === 'solid' && Number.isInteger(review.stage) && review.stage >= 0 && review.stage <= 2) {
-        normalized[title].stage = review.stage;
-      }
+      if (!this.titles.has(title)) continue;
+      const saved = PracticeProgress.#normalizeReview(review);
+      if (saved) normalized[title] = saved;
     }
     return normalized;
+  }
+
+  static #normalizeReview(review) {
+    if (!PracticeProgress.#isRecord(review) || !PracticeProgress.#isTimestamp(review.due) ||
+        !Number.isInteger(review.days) || review.days < 1) return null;
+
+    const rating = PracticeProgress.#ratings.has(review.rating) ? review.rating : review.solid === true ? 'solid' : 'again';
+    const updatedAt = PracticeProgress.#isTimestamp(review.updatedAt) && review.updatedAt > 0
+      ? review.updatedAt
+      : Math.max(0, review.due - review.days * PracticeProgress.#day);
+    const choice = recallReviewChoice({ ...review, rating, updatedAt });
+    const normalized = { due: review.due, days: review.days, solid: rating === 'solid', rating, updatedAt, choice };
+    if (choice === 'solid' && Number.isInteger(review.stage) && review.stage >= 0 && review.stage <= 2) {
+      normalized.stage = review.stage;
+    }
+    if (PracticeProgress.#isLogId(review.eventId)) normalized.eventId = review.eventId;
+    return Object.freeze(normalized);
+  }
+
+  #normalizeLogReversion(log) {
+    if (!PracticeProgress.#isRecord(log) || !this.titles.has(log.title) ||
+        !PracticeProgress.#isLogId(log.id)) return null;
+    const { kind, id, title, at, rating, due } = log;
+    if (kind === 'attempt') return Object.freeze({ kind, id, title });
+    if (kind !== 'recall' || !PracticeProgress.#isTimestamp(at) || !PracticeProgress.#isTimestamp(due) ||
+        !PracticeProgress.#ratings.has(rating)) return null;
+    const previous = PracticeProgress.#normalizeReview(log.previous);
+    return Object.freeze({
+      kind, id, title, at, due, rating, previous: previous?.updatedAt < at ? previous : null
+    });
   }
 
   #normalizeAttempt(attempt) {
@@ -641,7 +736,12 @@ class PracticeProgress {
     const choice = typeof event.choice === 'string' && Object.hasOwn(recallChoices, event.choice)
       ? recallReviewChoice({ choice: event.choice, rating })
       : review?.updatedAt === at && review.rating === rating ? recallReviewChoice(review) : null;
-    return Object.freeze({ id, title, rating, at, ...(choice && { choice }) });
+    const previous = PracticeProgress.#normalizeReview(event.previous);
+    const checkpoint = previous?.updatedAt < at ? { previous } : event.previous === null ? { previous: null } : {};
+    const savedReview = PracticeProgress.#normalizeReview(event.review) ?? review;
+    const schedule = savedReview?.eventId === id && savedReview.updatedAt === at && savedReview.rating === rating
+      ? { review: savedReview } : {};
+    return Object.freeze({ id, title, rating, at, ...(choice && { choice }), ...checkpoint, ...schedule });
   }
 
   static #normalizeSprint(sprint) {
@@ -660,11 +760,75 @@ class PracticeProgress {
     return startedAt === latest.startedAt ? latest : Object.freeze({ ...latest, startedAt });
   }
 
+  static #reversionKey(kind, title, id) {
+    return JSON.stringify([kind, title, id]);
+  }
+
+  #mergeReversions(state, incoming) {
+    const key = log => PracticeProgress.#reversionKey(log.kind, log.title, log.id);
+    const logs = new Map(state.revertedLogs.map(log => [key(log), log]));
+    let changes = 0;
+    for (const log of incoming) {
+      const logKey = key(log);
+      const existing = logs.get(logKey);
+      // Old clients can reconstruct different checkpoints from partial history.
+      if (existing && JSON.stringify(existing) >= JSON.stringify(log)) continue;
+      logs.set(logKey, log);
+      changes++;
+    }
+    if (changes) state.revertedLogs = [...logs.keys()].sort().map(logKey => logs.get(logKey));
+    return { logs, changes };
+  }
+
+  static #restoreReview(title, review, byTitle, events) {
+    const reversions = byTitle.get(title);
+    if (!reversions) return review;
+    let current = review;
+    while (current) {
+      const id = current.eventId ?? PracticeProgress.#recallEvent(events, title, current)?.id;
+      const matching = reversions.find(log => log.at === current.updatedAt && log.rating === current.rating &&
+        (log.id === id || (!current.eventId && log.due === current.due)));
+      if (!matching) break;
+      current = matching.previous;
+    }
+    return current;
+  }
+
   #merge(state, incoming) {
-    const added = { reviews: 0, attempts: 0, history: 0, profile: 0, recallEvents: 0, sprint: 0 };
-    for (const [title, review] of Object.entries(incoming.reviews)) {
+    const { logs, changes } = this.#mergeReversions(state, incoming.revertedLogs ?? []);
+    const added = { reviews: 0, attempts: 0, history: 0, profile: 0, recallEvents: 0, sprint: 0, revertedLogs: changes };
+    const isReverted = (kind, log) => logs.size && logs.has(PracticeProgress.#reversionKey(kind, log.title, log.id));
+    const recallReversions = new Map();
+    for (const log of state.revertedLogs) {
+      if (log.kind !== 'recall') continue;
+      if (!recallReversions.has(log.title)) recallReversions.set(log.title, []);
+      recallReversions.get(log.title).push(log);
+    }
+    const incomingEvents = incoming.recallEvents ?? [];
+    const recallReverted = event => isReverted('recall', event) ||
+      (!Object.hasOwn(event, 'previous') && recallReversions.get(event.title)?.some(log =>
+        log.at === event.at && log.rating === event.rating &&
+        log.id === PracticeProgress.#legacyReviewId(log.at, log.rating, log.due)));
+    if (changes) {
+      const events = [...state.recallEvents, ...incomingEvents];
+      for (const [title, review] of Object.entries(state.reviews)) {
+        const restored = PracticeProgress.#restoreReview(title, review, recallReversions, events);
+        if (restored === review) continue;
+        if (restored) state.reviews[title] = restored;
+        else delete state.reviews[title];
+        added.reviews++;
+      }
+      const attempts = state.attempts.filter(log => !isReverted('attempt', log));
+      const recallEvents = state.recallEvents.filter(log => !recallReverted(log));
+      added.attempts = state.attempts.length - attempts.length;
+      added.recallEvents = state.recallEvents.length - recallEvents.length;
+      state.attempts = attempts;
+      state.recallEvents = recallEvents;
+    }
+    for (const [title, rawReview] of Object.entries(incoming.reviews)) {
+      const review = PracticeProgress.#restoreReview(title, rawReview, recallReversions, incomingEvents);
       const existing = state.reviews[title];
-      if (!existing || PracticeProgress.#compareReviews(review, existing) > 0) {
+      if (review && (!existing || PracticeProgress.#compareReviews(review, existing) > 0)) {
         state.reviews[title] = review;
         added.reviews++;
       }
@@ -672,24 +836,38 @@ class PracticeProgress {
 
     const ids = new Set(state.attempts.map(attempt => attempt.id));
     for (const attempt of incoming.attempts) {
-      if (ids.has(attempt.id)) continue;
+      if (ids.has(attempt.id) || isReverted('attempt', attempt)) continue;
       ids.add(attempt.id);
       state.attempts.push(attempt);
       added.attempts++;
     }
     const recallIndices = new Map(state.recallEvents.map((event, index) => [event.id, index]));
-    for (const event of incoming.recallEvents ?? []) {
+    for (const event of incomingEvents) {
+      if (recallReverted(event)) continue;
       const index = recallIndices.get(event.id);
       if (index !== undefined) {
         const existing = state.recallEvents[index];
-        if (existing.choice || !event.choice || existing.title !== event.title ||
-            existing.rating !== event.rating || existing.at !== event.at) continue;
-        state.recallEvents[index] = event;
+        if (existing.title !== event.title || existing.rating !== event.rating || existing.at !== event.at) continue;
+        const choice = !existing.choice && event.choice ? { choice: event.choice } : null;
+        const checkpoint = !Object.hasOwn(existing, 'previous') && Object.hasOwn(event, 'previous')
+          ? { previous: event.previous } : null;
+        const schedule = !existing.review && event.review ? { review: event.review } : null;
+        if (!choice && !checkpoint && !schedule) continue;
+        state.recallEvents[index] = Object.freeze({ ...existing, ...choice, ...checkpoint, ...schedule });
       } else {
         recallIndices.set(event.id, state.recallEvents.length);
         state.recallEvents.push(event);
       }
       added.recallEvents++;
+    }
+    if (recallReversions.size) {
+      for (const { title, review } of state.recallEvents) {
+        if (!review || !recallReversions.has(title)) continue;
+        const existing = state.reviews[title];
+        if (existing && PracticeProgress.#compareReviews(review, existing) <= 0) continue;
+        state.reviews[title] = review;
+        added.reviews++;
+      }
     }
     const sprint = PracticeProgress.#mergeSprint(state.sprint, incoming.sprint);
     if (sprint !== state.sprint) {
@@ -730,11 +908,16 @@ class PracticeProgress {
   static #compareReviews(left, right) {
     return left.updatedAt - right.updatedAt || right.due - left.due ||
       PracticeProgress.#ratingPriority[right.rating] - PracticeProgress.#ratingPriority[left.rating] ||
-      right.days - left.days || (left.stage ?? -1) - (right.stage ?? -1);
+      right.days - left.days || (left.stage ?? -1) - (right.stage ?? -1) ||
+      Number((left.eventId ?? '') > (right.eventId ?? '')) - Number((left.eventId ?? '') < (right.eventId ?? ''));
   }
 
   static #isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  static #isLogId(value) {
+    return typeof value === 'string' && value.length > 0 && value.length <= 128;
   }
 
   static #isTimestamp(value) {

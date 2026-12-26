@@ -106,6 +106,24 @@ function renderRecallControls(view, state, { coding = false, mock = false } = {}
   byId(view.group).hidden = mock;
 }
 
+function renderLogUndoActions(id, title) {
+  const group = byId(id);
+  let visible = false;
+  for (const button of group.querySelectorAll('[data-undo-log]')) {
+    const kind = button.dataset.undoLog;
+    const log = progress.latestLog(title, kind);
+    button.hidden = !log;
+    if (!log) continue;
+    visible = true;
+    button.dataset.undoId = log.id;
+    button.dataset.undoTitle = title;
+    const outcome = kind === 'recall' ? recallChoices[log.choice].label : attemptLabels[log.outcome];
+    button.title = outcome + ' · ' + recallDate.format(log.at);
+    button.setAttribute('aria-label', button.textContent.trim() + ' for ' + title);
+  }
+  group.hidden = !visible;
+}
+
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -659,6 +677,7 @@ function renderSprintRecall(reviewQueue) {
   const { title } = sprintRecall;
   sprintRecall = updateRecallChoice(sprintRecall);
   renderRecallControls(recallViews.sprint, sprintRecall);
+  renderLogUndoActions('sprint-undo-actions', title);
   byId('sprint-recall-next').hidden = !reviewQueue.length || reviewQueue.some(({ problem }) => problem.title === title);
 
   const review = progress.recallSchedules().get(title);
@@ -1025,6 +1044,7 @@ function renderCardProgress() {
   }
   const problem = currentStudyCard();
   if (!problem) return;
+  renderLogUndoActions('deck-undo-actions', problem.title);
 
   const review = progress.recallSchedules().get(problem.title);
   const recall = byId('recall-status');
@@ -1158,6 +1178,64 @@ function finishStudyCard(problem, { focus = true } = {}) {
   updateDashboard();
 }
 
+function restoreCompletedReview() {
+  const problem = session.completed?.problem;
+  if (!problem) return false;
+
+  if (isSprintReview()) refreshSprintReviewSession();
+  else if (session.mode === 'due' || (session.mode === 'concurrency' && session.task === 'review')) {
+    const schedule = progress.recallSchedules().get(problem.title);
+    const eligible = schedule ? schedule.due <= Date.now() : !session.dueOnly;
+    if (eligible && !session.cards.includes(problem)) session.cards.splice(session.index, 0, problem);
+  } else return false;
+  const index = session.cards.indexOf(problem);
+  if (index < 0) return false;
+  session.index = index;
+  session.completed = null;
+  return true;
+}
+
+function resetSprintRecall() {
+  const { title } = sprintRecall;
+  sprintRecall = startRecall(title, progress.reviews[title]);
+  byId('sprint-recall-go-details').open = false;
+}
+
+function undoCardLog(button) {
+  const { undoId, undoLog: kind, undoTitle: title } = button.dataset;
+  const onDay = activePage === 'sprint';
+  const current = onDay ? sprintRecall?.title : currentStudyCard()?.title;
+  if (!undoId || title !== current) return;
+  const report = onDay ? sprintRecallFeedback : reviewFeedback;
+
+  let undone;
+  try {
+    undone = progress.undoLog(title, kind, undoId);
+  } catch (error) {
+    report(error.message, true);
+    return;
+  }
+  const message = !undone ? 'This log changed. Check the latest entry before undoing it.'
+    : kind === 'recall' ? 'Recall log undone.' : 'Go attempt undone.';
+
+  if (kind === 'recall') {
+    if (sprintRecall?.title === title) resetSprintRecall();
+    if (session.recall?.title === title) session.recall = null;
+  }
+  const restoredReview = undone && session.completed?.problem.title === title && restoreCompletedReview();
+  if (onDay) {
+    if (restoredReview) renderCard();
+    renderSprint();
+    const schedule = byId('sprint-recall-feedback').textContent;
+    report(undone && schedule ? message + ' ' + schedule : message, !undone);
+  } else {
+    renderCard();
+    report(message, !undone);
+  }
+  if (undone) updateDashboard();
+  if (undone || button.hidden) byId(onDay ? 'sprint-question-title' : 'card-title').focus({ preventScroll: true });
+}
+
 function useDeckRecall(action) {
   const problem = currentStudyCard();
   if (!problem || !session.recall || session.task === 'mock') return;
@@ -1228,6 +1306,14 @@ function backupStatus(message, error = false) {
 }
 
 function renderMergedProgress(changes) {
+  let restoredReview = false;
+  if (changes?.revertedLogs) {
+    const hasOutdatedChoice = state => state?.choice && state.choice !== startRecall(state.title, progress.reviews[state.title]).choice;
+    if (hasOutdatedChoice(sprintRecall)) resetSprintRecall();
+    if (hasOutdatedChoice(session.recall)) session.recall = null;
+    restoredReview = restoreCompletedReview();
+    if (restoredReview && activePage !== 'review') renderCard();
+  }
   if (!changes || changes.sprint) sprintViewDay = progress.sprint?.day ?? sprintViewDay;
   if (activePage !== 'review') refreshTodayQueue();
   updateDashboard();
@@ -1243,7 +1329,7 @@ function renderMergedProgress(changes) {
   if (activePage === 'concurrency') renderConcurrency();
   if (activePage === 'review') {
     if (questionGridOpen) renderQuestionBrowser();
-    else if (refreshSprintReviewSession() || refreshTodayQueue()) renderCard();
+    else if (restoredReview || refreshSprintReviewSession() || refreshTodayQueue()) renderCard();
     else {
       renderCardProgress();
       renderDeckRecall();
@@ -1696,6 +1782,8 @@ document.addEventListener('click', event => {
     selectSprintQuestion(button.dataset.sprintScheduledQuestion, buildSprintDay(sprintViewDay, progress).review);
   } else if (button.dataset.sprintRecall) {
     useSprintRecall(button.dataset.sprintRecall);
+  } else if (button.dataset.undoLog) {
+    if (event.detail <= 1) undoCardLog(button);
   } else if (button.dataset.action === 'review-due') {
     studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due', true);
   } else if (button.dataset.problem) {

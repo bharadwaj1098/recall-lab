@@ -207,6 +207,13 @@ class RecallProgressSync {
         data[field] = [...data[field]].sort(compareBy('id'));
       }
     }
+    if (Array.isArray(data.revertedLogs)) {
+      const byKind = compareBy('kind');
+      const byTitle = compareBy('title');
+      const byId = compareBy('id');
+      data.revertedLogs = [...data.revertedLogs].sort((a, b) => byKind(a, b) || byTitle(a, b) || byId(a, b));
+      if (!data.revertedLogs.length) delete data.revertedLogs;
+    }
     if (Array.isArray(data.atlasHistory)) {
       data.atlasHistory = data.atlasHistory.map(row => Array.isArray(row?.topics)
         ? { ...row, topics: [...row.topics].sort() } : row).sort(compareBy('title'));

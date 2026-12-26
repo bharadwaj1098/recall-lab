@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
-  <link rel="stylesheet" href="./styles.css?v=spaced-recall-20">
+  <link rel="stylesheet" href="./styles.css?v=undo-logs-22">
   <script defer src="./catalog.js?v=problem-solutions-18"></script>
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
   <script defer src="./atlas-history.js"></script>
   <script defer src="./recall.js?v=spaced-recall-20"></script>
-  <script defer src="./progress.js?v=spaced-recall-20"></script>
+  <script defer src="./progress.js?v=undo-logs-22"></script>
   <script defer src="./sprint.js?v=spaced-recall-20"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-backoff-21"></script>
   <script defer src="./cloud-config.js?v=account-sync-1"></script>
   <script defer src="./cloud-store.js?v=day-board-14"></script>
-  <script defer src="./cloud-sync.js?v=leetcode-sign-in-13"></script>
-  <script defer src="./app.js?v=leetcode-backoff-21"></script>
+  <script defer src="./cloud-sync.js?v=undo-logs-22"></script>
+  <script defer src="./app.js?v=undo-logs-22"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -224,6 +224,10 @@
               </details>
             </div>
             <p class="review-feedback sprint-recall-feedback" id="sprint-recall-feedback" role="status" hidden></p>
+            <div class="log-undo-actions" id="sprint-undo-actions" aria-label="Undo a log" role="group" hidden>
+              <button type="button" class="button secondary" data-undo-log="recall" hidden>Undo last recall</button>
+              <button type="button" class="button secondary" data-undo-log="attempt" hidden>Undo last Go attempt</button>
+            </div>
             <button class="button secondary sprint-recall-next" id="sprint-recall-next" type="button" hidden>Next question →</button>
           </article>
 
@@ -370,6 +374,10 @@
             <div><dt>Recall</dt><dd id="recall-status"></dd></div>
             <div><dt>Go attempt</dt><dd id="attempt-status"></dd></div>
           </dl>
+          <div class="log-undo-actions" id="deck-undo-actions" aria-label="Undo a log" role="group" hidden>
+            <button type="button" class="button secondary" data-undo-log="recall" hidden>Undo last recall</button>
+            <button type="button" class="button secondary" data-undo-log="attempt" hidden>Undo last Go attempt</button>
+          </div>
           <div class="card-links">
             <a class="text-link" id="leetcode" target="_blank" rel="noopener noreferrer">Open on LeetCode <span aria-hidden="true">↗</span></a>
             <a class="text-link" id="concurrency-editor" href="https://go.dev/play/" target="_blank" rel="noopener noreferrer" hidden>Open Go Playground ↗</a>

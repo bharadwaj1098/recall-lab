@@ -214,6 +214,9 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r
 .sprint-recall-answer { min-width: 0; padding-top: 3px; border-top: 1px solid var(--line); font-size: 13px; }
 #sprint-recall-go-details p { margin-top: 7px; }
 .sprint-question-detail .sprint-recall-feedback { margin: 0; }
+.log-undo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.log-undo-actions .button { padding: 4px 8px; font-size: 12px; }
+.flashcard .log-undo-actions { margin-top: 8px; }
 .sprint-recall-next { justify-self: start; }
 .sprint-layout .sprint-options { padding: 10px 13px; background: var(--paper); }
 .sprint-tally { margin: 8px 0 12px; }
