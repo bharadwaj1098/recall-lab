@@ -411,7 +411,7 @@ function renderLibrary() {
     const solved = element('div', undefined, 'pattern-solved');
     const bar = progressBar('progress', pattern.name + ' questions solved', pattern.solved, pattern.total);
     bar.title = pattern.solved + ' / ' + pattern.total + ' questions solved';
-    solved.append(element('span', pattern.independent + ' / ' + pattern.total + ' solo solves'), bar);
+    solved.append(element('span', pattern.solved + ' / ' + pattern.total + ' solved (' + pattern.independent + ' solo in Go)'), bar);
     link.append(element('strong', pattern.name), element('span', quantity(pattern.total, 'question'), 'pattern-count'), solved);
     row.append(link);
     return row;
