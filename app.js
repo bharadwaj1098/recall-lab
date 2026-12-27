@@ -378,7 +378,8 @@ const boardAttemptStatuses = {
 
 const librarySortLabels = {
   name: { label: 'Pattern', ascending: 'A to Z', descending: 'Z to A' },
-  total: { label: 'Questions', ascending: 'fewest first', descending: 'most first' }
+  total: { label: 'Questions', ascending: 'fewest first', descending: 'most first' },
+  solved: { label: 'Solved', ascending: 'fewest first', descending: 'most first' }
 };
 const librarySortButtons = document.querySelectorAll('[data-library-sort]');
 let librarySort = { key: 'name', direction: 1 };
@@ -400,7 +401,7 @@ function renderLibrary() {
 
   const patterns = [...dashboardMetrics.patterns].sort((a, b) => {
     const nameOrder = a.name.localeCompare(b.name);
-    return key === 'total' ? direction * (a.total - b.total) || nameOrder : direction * nameOrder;
+    return key === 'name' ? direction * nameOrder : direction * (a[key] - b[key]) || nameOrder;
   });
   let totalQuestions = 0;
   const rows = patterns.map(pattern => {
@@ -423,7 +424,9 @@ function renderLibrary() {
 const deckSolveLabels = {
   logged: 'Go solve logged',
   unlogged: 'Solved on LeetCode, no Go solve logged',
-  unsolved: 'No solve recorded'
+  unsolved: 'Needs recall',
+  scheduled: 'Recall scheduled',
+  untouched: 'Not started'
 };
 const boardSolveLabels = {
   logged: 'Logged in Recall Lab',
@@ -435,6 +438,7 @@ const boardSolveLabels = {
 function renderQuestionTiles(container, questions, action, { currentTitle, board = false } = {}) {
   const showProgress = progress.storageScope !== null;
   const labels = board ? boardSolveLabels : deckSolveLabels;
+  const scheduledState = board ? 'unsolved' : 'scheduled';
   const schedules = showProgress ? progress.recallSchedules() : new Map();
   const now = Date.now();
   const logged = new Set();
@@ -452,10 +456,10 @@ function renderQuestionTiles(container, questions, action, { currentTitle, board
   for (const [index, problem] of questions.entries()) {
     const attempts = attemptCounts.get(problem.title);
     const schedule = schedules.get(problem.title);
-    const state = board && recallNeedsAttention(schedule, now) ? 'unsolved'
+    const state = recallNeedsAttention(schedule, now) ? 'unsolved'
       : logged.has(problem.title) || (board && schedule?.choice === 'solid') ? 'logged'
       : external.has(problem.title) ? 'unlogged'
-      : board && !attempts && !schedule ? 'untouched' : 'unsolved';
+      : attempts || schedule ? scheduledState : 'untouched';
     const recall = schedule && (schedule.due <= now ? 'Recall due now' : 'Recall ' + recallDate.format(schedule.due));
     const status = showProgress ? [labels[state], recall, attempts && quantity(attempts, 'Go attempt')] : [];
     const button = questionTile(problem, action, [problem.title, ...status.filter(Boolean)].join(' · '));
@@ -500,7 +504,13 @@ function renderQuestionBrowser() {
   const questions = patternMap.get(pattern) ?? problems;
   byId('question-browser-count').textContent = quantity(questions.length, 'question');
   const current = session.mode === 'browse' ? session.cards[session.index]?.title : undefined;
-  renderQuestionTiles(byId('question-browser-grid'), questions, 'deckQuestion', { currentTitle: current });
+  const grid = byId('question-browser-grid');
+  const focusedTitle = document.activeElement?.dataset?.deckQuestion;
+  renderQuestionTiles(grid, questions, 'deckQuestion', { currentTitle: current });
+  if (focusedTitle) {
+    const focusedTile = [...grid.querySelectorAll('[data-deck-question]')].find(tile => tile.dataset.deckQuestion === focusedTitle);
+    focusedTile?.focus({ preventScroll: true });
+  }
 }
 
 function practiceSessionKey() {
@@ -1429,6 +1439,7 @@ function refreshTimedRecall(now = Date.now()) {
     if (becameDue(schedules.get(boardRecall?.title))) resetBoardRecall(now);
     renderPatternBoard();
   }
+  if (activePage === 'review' && questionGridOpen && progress.storageScope !== null) renderQuestionBrowser();
   if (activePage === 'review' && !questionGridOpen) {
     if (becameDue(schedules.get(currentStudyCard()?.title))) {
       session.recall = null;

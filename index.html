@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fffefa">
   <title>Recall Lab | NeetCode 150 in Go</title>
   <link rel="manifest" href="./recall-lab.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=pattern-board-27">
+  <link rel="stylesheet" href="./styles.css?v=library-solved-recall-30">
   <script defer src="./catalog.js?v=problem-solutions-18"></script>
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
@@ -20,7 +20,7 @@
   <script defer src="./cloud-store.js?v=daily-practice-23"></script>
   <script defer src="./cloud-sync.js?v=undo-logs-22"></script>
   <script defer src="./recall-reminders.js?v=daily-practice-23"></script>
-  <script defer src="./app.js?v=pattern-progress-label-29"></script>
+  <script defer src="./app.js?v=library-solved-recall-30"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -203,12 +203,12 @@
         <header class="page-heading">
           <p class="kicker">NeetCode 150 in Go</p>
           <h1 id="patterns-title" tabindex="-1">Pattern library</h1>
-          <p class="muted">Choose a pattern to see and practise its questions.</p>
+          <p id="library-count" class="muted"></p>
         </header>
         <div class="library-sort">
           <button type="button" data-library-sort="name" aria-controls="pattern-list">Pattern <span aria-hidden="true">↑</span></button>
           <button type="button" data-library-sort="total" aria-controls="pattern-list">Questions <span aria-hidden="true">↕</span></button>
-          <p id="library-count" class="muted"></p>
+          <button type="button" data-library-sort="solved" aria-controls="pattern-list">Solved <span aria-hidden="true">↕</span></button>
         </div>
         <div id="pattern-list" class="pattern-list"></div>
       </div>
