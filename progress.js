@@ -422,10 +422,12 @@ class PracticeProgress {
 
   metrics() {
     const soloByTitle = new Map();
+    const goSolves = new Set();
     let attempts = 0;
     for (const attempt of this.attempts) {
       if (!this.deckTitles.has(attempt.title)) continue;
       attempts++;
+      if (attempt.outcome === 'solo' || attempt.outcome === 'hinted') goSolves.add(attempt.title);
       if (attempt.outcome !== 'solo') continue;
       const evidence = soloByTitle.get(attempt.title) ?? {
         earliest: attempt.at,
@@ -444,12 +446,15 @@ class PracticeProgress {
     const patterns = new Map();
     const historicalKeys = new Set(this.solveHistory.map(record => deckProblemKey(record.title)));
     const historyMatches = new Set();
+    const includeHistory = this.storageScope !== null;
     for (const { title, pattern, difficulty } of this.problems) {
-      const counts = patterns.get(pattern) ?? { name: pattern, total: 0, reviewed: 0, independent: 0, timed: 0, historical: 0 };
+      const counts = patterns.get(pattern) ?? { name: pattern, total: 0, solved: 0, reviewed: 0, independent: 0, timed: 0, historical: 0 };
       patterns.set(pattern, counts);
       counts.total++;
       const titleKey = deckProblemKey(title);
-      if (historicalKeys.has(titleKey)) {
+      const hasHistoricalSolve = historicalKeys.has(titleKey);
+      if (goSolves.has(title) || (includeHistory && hasHistoricalSolve)) counts.solved++;
+      if (hasHistoricalSolve) {
         counts.historical++;
         historyMatches.add(titleKey);
       }

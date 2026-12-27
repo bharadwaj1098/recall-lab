@@ -409,8 +409,9 @@ function renderLibrary() {
     const link = element('a', undefined, 'pattern-link');
     link.href = '#patterns/' + encodeURIComponent(pattern.name);
     const solved = element('div', undefined, 'pattern-solved');
-    solved.append(element('span', pattern.independent + ' / ' + pattern.total + ' solo solves'),
-      progressBar('progress', pattern.name + ' solo solves', pattern.independent, pattern.total));
+    const bar = progressBar('progress', pattern.name + ' questions solved', pattern.solved, pattern.total);
+    bar.title = pattern.solved + ' / ' + pattern.total + ' questions solved';
+    solved.append(element('span', pattern.independent + ' / ' + pattern.total + ' solo solves'), bar);
     link.append(element('strong', pattern.name), element('span', quantity(pattern.total, 'question'), 'pattern-count'), solved);
     row.append(link);
     return row;
