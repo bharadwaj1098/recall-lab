@@ -37,9 +37,10 @@ const attemptLabels = { solo: 'Solved without hints', hinted: 'Solved with help'
 const recallDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const recallViews = {
   board: { hint: 'board-recall-hint', answer: 'board-recall-answer',
-    cue: 'board-recall-hint-text', solution: 'board-recall-answer-text', solid: 'board-recall-solid', retry: 'board-recall-retry' },
+    cue: 'board-recall-hint-text', solution: 'board-recall-answer-text',
+    solid: 'board-recall-solid', restart: 'board-recall-restart', retry: 'board-recall-retry' },
   deck: { hint: 'card-hint', answer: 'reveal', cue: 'hint-text', solution: 'answer',
-    solid: 'recall-independently', retry: 'recall-retry' }
+    solid: 'recall-independently', restart: 'recall-restart', retry: 'recall-retry' }
 };
 const difficultyRank = { Easy: 0, Medium: 1, Hard: 2 };
 const savedPracticeSessionKey = 'recall-lab-sprint-session';
@@ -63,6 +64,7 @@ function currentStudyCard() {
 }
 
 function updateRecallChoice(state) {
+  if (state.newAttempt) return state;
   const saved = progress.reviews[state.title];
   const choice = saved?.due > Date.now() ? recallReviewChoice(saved) : state.choice;
   return choice === state.choice ? state : { ...state, choice };
@@ -89,6 +91,7 @@ function renderRecallControls(view, state, { coding = false } = {}) {
   byId(view.cue).hidden = !hintOpen;
   byId(view.solution).hidden = !answerOpen;
   byId(view.solid).hidden = coding || !recallActionChangesGrade(state, 'solid');
+  byId(view.restart).hidden = coding || !state.choice;
   byId(view.retry).hidden = coding || !recallActionChangesGrade(state, 'retry');
 }
 
@@ -573,7 +576,7 @@ function replaceReviewQueue(entries) {
   return changed;
 }
 
-function boardQuestionStatus(problem) {
+function boardQuestionStatus(problem, recallDue) {
   const attempt = progress.attempts.reduce((best, entry) => {
     if (entry.title !== problem.title) return best;
     const status = boardAttemptStatuses[entry.outcome];
@@ -582,13 +585,16 @@ function boardQuestionStatus(problem) {
   const showSolveColors = progress.storageScope !== null;
   const leetCodeOnly = showSolveColors && attempt?.solveState !== 'logged' && deckHistory.has(problem.title);
   const status = byId('board-question-status');
-  status.textContent = leetCodeOnly ? 'Solved on LeetCode · no Go solve logged' : attempt?.label ?? 'No solve logged';
+  const solveLabel = leetCodeOnly ? 'Solved on LeetCode · no Go solve logged' : attempt?.label ?? 'No solve logged';
+  status.textContent = recallDue ? solveLabel + ' · Recall due now' : solveLabel;
   status.hidden = false;
-  if (showSolveColors) status.dataset.solveState = leetCodeOnly ? 'unlogged' : attempt?.solveState ?? 'untouched';
-  else delete status.dataset.solveState;
+  if (showSolveColors) {
+    const solveState = leetCodeOnly ? 'unlogged' : attempt?.solveState ?? 'untouched';
+    status.dataset.solveState = recallDue ? 'unsolved' : solveState;
+  } else delete status.dataset.solveState;
 }
 
-function renderBoardQuestion(problem, index) {
+function renderBoardQuestion(problem, index, recallDue) {
   if (boardRecall?.title !== problem.title) {
     boardRecall = startRecall(problem.title, progress.reviews[problem.title]);
     const card = flashcardDetails[problem.slug];
@@ -600,7 +606,7 @@ function renderBoardQuestion(problem, index) {
     byId('board-recall-go').textContent = card.go;
     byId('board-recall-go-details').open = false;
   }
-  boardQuestionStatus(problem);
+  boardQuestionStatus(problem, recallDue);
   byId('board-question-number').textContent = 'Question ' + String(index + 1).padStart(2, '0');
   byId('board-question-title').textContent = problem.title;
   byId('board-question-meta').textContent = problem.difficulty;
@@ -651,14 +657,17 @@ function useBoardRecall(action) {
   const next = transitionRecall(current, action);
   if (next === current) return;
   recordStudyActivity();
-  if (next.choice === current.choice) {
+  if (!next.choice || next.choice === current.choice) {
     boardRecall = next;
+    if (action === 'restart') byId('board-recall-go-details').open = false;
     renderBoardRecall();
+    if (action === 'restart') byId(recallViews.board.solid).focus({ preventScroll: true });
     return;
   }
   try {
-    const review = progress.rate(next.title, next.choice);
-    boardRecall = { ...next, choice: review.choice };
+    const { newAttempt, ...graded } = next;
+    const review = progress.rate(graded.title, graded.choice, { newAttempt });
+    boardRecall = { ...graded, choice: review.choice };
   } catch (error) {
     boardRecallFeedback(error.message, true);
     return;
@@ -700,7 +709,7 @@ function renderPatternBoard(title = boardRecall?.title) {
   byId('pattern-board-title').textContent = activePattern;
   byId('pattern-board-count').textContent = quantity(cards.length, 'question');
   renderQuestionTiles(byId('board-question-grid'), cards, 'boardQuestion', { currentTitle: selected.title, board: true });
-  renderBoardQuestion(selected, cards.indexOf(selected));
+  renderBoardQuestion(selected, cards.indexOf(selected), schedules.get(selected.title)?.due <= now);
   renderBoardSchedule(due, scheduled);
 }
 
@@ -1103,14 +1112,17 @@ function useDeckRecall(action) {
   const current = updateRecallChoice(session.recall);
   const next = transitionRecall(current, action);
   if (next === current) return;
-  if (next.choice === current.choice) {
+  if (!next.choice || next.choice === current.choice) {
     session.recall = next;
+    if (action === 'restart') byId('go-details').open = false;
     renderDeckRecall();
+    if (action === 'restart') byId(recallViews.deck.solid).focus({ preventScroll: true });
     return;
   }
   try {
-    const review = progress.rate(problem.title, next.choice);
-    session.recall = { ...next, choice: review.choice };
+    const { newAttempt, ...graded } = next;
+    const review = progress.rate(problem.title, graded.choice, { newAttempt });
+    session.recall = { ...graded, choice: review.choice };
     if (isCodingTask()) {
       rememberPracticeSession();
       renderCardProgress();

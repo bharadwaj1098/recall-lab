@@ -208,6 +208,43 @@ test('Successful due reviews increase intervals, while early reviews keep the da
   assert.equal(afterHint.due - afterHint.updatedAt, 7 * day);
 });
 
+test('An explicit second recall restarts the interval from the new grade', () => {
+  const { progress, encounter, transition, setNow, reload } = fixture();
+  const first = progress.rate(retryTitle, 'solid');
+  setNow(first.due);
+  const dueReview = progress.rate(retryTitle, 'solid');
+  assert.equal(dueReview.due - dueReview.updatedAt, 14 * day);
+
+  const practicedAt = dueReview.updatedAt + day;
+  setNow(practicedAt);
+  const restarted = transition(encounter(progress, retryTitle), 'restart');
+  assert.equal(restarted.choice, null);
+  assert.equal(restarted.aid, null);
+  assert.equal(progress.recallSchedules().get(retryTitle).due, dueReview.due);
+
+  const graded = transition(restarted, 'solid');
+  const repeated = progress.rate(retryTitle, graded.choice, { newAttempt: graded.newAttempt });
+  assert.equal(repeated.due, practicedAt + 14 * day);
+  assert.equal(repeated.stage, dueReview.stage);
+  const reopened = reload();
+  assert.equal(reopened.recallSchedules().get(retryTitle).due, repeated.due);
+  assert.ok(reopened.undoLog(retryTitle, 'recall', repeated.eventId));
+  assert.equal(reopened.recallSchedules().get(retryTitle).due, dueReview.due);
+});
+
+test('Recall again closes the answer and a repeated miss is due tomorrow from the new attempt', () => {
+  const { progress, encounter, transition, setNow } = fixture();
+  let state = transition(encounter(progress, retryTitle), 'answer');
+  const first = progress.rate(retryTitle, state.choice);
+  setNow(start + hour);
+  state = transition(state, 'restart');
+  assert.equal(state.aid, null);
+  state = transition(state, 'answer');
+  const repeated = progress.rate(retryTitle, state.choice, { newAttempt: state.newAttempt });
+  assert.equal(repeated.choice, 'again');
+  assert.equal(repeated.due, first.due + hour);
+});
+
 test('Explicit Retry is weak recall evidence, not an answer miss', () => {
   const { progress, evidence } = fixture();
   const retry = progress.rate(retryTitle, 'retry', { day: 1 });

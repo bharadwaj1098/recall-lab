@@ -195,7 +195,7 @@ class PracticeProgress {
     return drills;
   }
 
-  rate(title, choice, { day } = {}) {
+  rate(title, choice, { day, newAttempt = false } = {}) {
     if (!this.titles.has(title) || typeof choice !== 'string' || !Object.hasOwn(recallChoices, choice)) {
       throw new Error('Choose a problem and a review rating.');
     }
@@ -204,12 +204,12 @@ class PracticeProgress {
     const state = this.#snapshot();
     const now = Date.now();
     const previous = state.reviews[title];
-    if (previous?.due > now && !recallGradeEscalates(recallReviewChoice(previous), choice)) {
+    if (!newAttempt && previous?.due > now && !recallGradeEscalates(recallReviewChoice(previous), choice)) {
       this.#restoreState(state);
       return previous;
     }
     const eventId = PracticeProgress.#eventId();
-    const review = Object.freeze({ ...buildRecallReview(choice, previous, now), eventId });
+    const review = Object.freeze({ ...buildRecallReview(choice, previous, now, { newAttempt }), eventId });
     if (!state.sprint && day !== undefined) {
       state.sprint = Object.freeze({ day, startedAt: now, updatedAt: now });
     }

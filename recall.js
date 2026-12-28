@@ -17,7 +17,7 @@ function recallReviewChoice(review) {
     ? 'retry' : review.rating;
 }
 
-function buildRecallReview(choice, previous, now) {
+function buildRecallReview(choice, previous, now, { newAttempt = false } = {}) {
   const updatedAt = Math.max(now, (previous?.updatedAt ?? 0) + 1);
   const solid = choice === 'solid';
   let hours = recallChoices[choice].hours;
@@ -27,7 +27,7 @@ function buildRecallReview(choice, previous, now) {
     stage = previous.stage ?? Math.max(0, recallSteps.indexOf(previous.days * 24));
     if (now >= previous.due) stage = Math.min(stage + 1, recallSteps.length - 1);
     hours = recallSteps[stage];
-    due = now < previous.due ? previous.due : updatedAt + hours * recallHour;
+    due = !newAttempt && now < previous.due ? previous.due : updatedAt + hours * recallHour;
   }
   return {
     choice, due: Math.min(8_640_000_000_000_000, due), days: Math.ceil(hours / 24), solid,
@@ -44,6 +44,9 @@ function recallGradeEscalates(previous, next) {
 }
 
 function transitionRecall(state, action) {
+  if (action === 'restart') {
+    return state.choice ? { title: state.title, choice: null, aid: null, newAttempt: true } : state;
+  }
   if (action === 'solid') return state.choice ? state : { ...state, choice: action };
   if (action === 'retry') return state.choice === 'retry' ? state : { ...state, choice: action };
   if (action !== 'hint' && action !== 'answer') return state;

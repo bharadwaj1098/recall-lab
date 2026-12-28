@@ -11,8 +11,8 @@
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
   <script defer src="./atlas-history.js"></script>
-  <script defer src="./recall.js?v=spaced-recall-20"></script>
-  <script defer src="./progress.js?v=pattern-progress-28"></script>
+  <script defer src="./recall.js?v=repeat-recall-31"></script>
+  <script defer src="./progress.js?v=repeat-recall-31"></script>
   <script defer src="./sprint.js?v=spaced-recall-20"></script>
   <script defer src="./daily-practice.js?v=daily-practice-23"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-backoff-21"></script>
@@ -20,7 +20,7 @@
   <script defer src="./cloud-store.js?v=daily-practice-23"></script>
   <script defer src="./cloud-sync.js?v=undo-logs-22"></script>
   <script defer src="./recall-reminders.js?v=daily-practice-23"></script>
-  <script defer src="./app.js?v=library-solved-recall-30"></script>
+  <script defer src="./app.js?v=repeat-recall-31"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -246,6 +246,7 @@
                 <button class="button primary" id="board-recall-solid" type="button" data-board-recall="solid">
                   Log recall <small>Without hints</small>
                 </button>
+                <button class="button primary" id="board-recall-restart" type="button" data-board-recall="restart" hidden>Recall again</button>
                 <button class="button secondary" id="board-recall-retry" type="button" data-board-recall="retry">
                   Retry <small>In 6 hours</small>
                 </button>
@@ -353,6 +354,7 @@
             <button class="button primary" id="recall-independently" data-rating="solid" type="button">
               Recalled it <small>Without hints</small>
             </button>
+            <button class="button primary" id="recall-restart" data-rating="restart" type="button" hidden>Recall again</button>
             <button class="button secondary" id="recall-retry" data-rating="retry" type="button">
               Retry <small>In 6 hours</small>
             </button>
