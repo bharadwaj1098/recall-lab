@@ -225,11 +225,45 @@ const patternProblems = [
   ]],
 ];
 
+const roadmapTopics = [
+  ["Arrays & Hashing", ["Hash map / set", "Prefix and suffix", "String encoding"]],
+  ["Two Pointers", ["Two pointers"]],
+  ["Stack", ["Stack simulation", "Monotonic stack"]],
+  ["Binary Search", ["Binary search", "Ordered lookup"]],
+  ["Sliding Window", ["Sliding window", "Monotonic deque"]],
+  ["Linked List", ["Pointer rewiring", "Fast / slow pointers", "Linked list design"]],
+  ["Trees", ["Tree DFS", "Tree BFS"]],
+  ["Tries", ["Trie"]],
+  ["Backtracking", ["Backtracking"]],
+  ["Heap / Priority Queue", ["Heap / priority queue", "Streaming heap"]],
+  ["Graphs", ["Grid traversal", "Graph traversal", "Topological sort", "Union find"]],
+  ["1-D Dynamic Programming", ["1-D dynamic programming", "Expand around center"]],
+  ["Intervals", ["Interval merge", "Sweep line"]],
+  ["Greedy", ["Greedy choice"]],
+  ["Advanced Graphs", ["Shortest path", "Bounded shortest path", "Minimum spanning tree", "Eulerian path"]],
+  ["2-D Dynamic Programming", ["2-D dynamic programming", "Interval DP"]],
+  ["Bit Manipulation", ["Bit tricks"]],
+  ["Math & Geometry", ["Matrix traversal", "Math / geometry"]],
+];
+
+const roadmapTopicForPattern = new Map(
+  roadmapTopics.flatMap(([topic, patterns]) => patterns.map(pattern => [pattern, topic])),
+);
+
+const roadmapTopicOverrides = new Map([
+  ["copy-list-with-random-pointer", "Linked List"],
+  ["merge-k-sorted-lists", "Linked List"],
+  ["top-k-frequent-elements", "Arrays & Hashing"],
+  ["best-time-to-buy-and-sell-stock", "Sliding Window"],
+  ["alien-dictionary", "Advanced Graphs"],
+]);
+
 const problems = patternProblems.flatMap(([pattern, entries]) =>
   entries.map(([title, slug, difficulty]) => ({
     title,
     slug,
     pattern,
+    topic: roadmapTopicOverrides.get(slug) ?? roadmapTopicForPattern.get(pattern),
     difficulty,
     url: `https://leetcode.com/problems/${slug}/`,
   })),

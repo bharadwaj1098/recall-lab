@@ -14,21 +14,20 @@ let profileRefreshAttempt = null;
 let solveCheck = null;
 let lastStudyReportAt = -Infinity;
 let studyCountRequest = 0;
-const patternMap = new Map();
+const topicMap = new Map(roadmapTopics.map(([name]) => [name, []]));
 
 for (const problem of problems) {
-  if (!patternMap.has(problem.pattern)) patternMap.set(problem.pattern, []);
-  patternMap.get(problem.pattern).push(problem);
+  topicMap.get(problem.topic).push(problem);
 }
 
 const sessionSize = 12;
 const readinessTargets = {
-  covered: Math.ceil(patternMap.size * 2 / 3),
+  covered: Math.ceil(topicMap.size * 2 / 3),
   timed: 12,
   repeated: 5
 };
 const readinessMeasures = [
-  { key: 'covered', label: 'Patterns with a solo solve', weight: 45 },
+  { key: 'covered', label: 'Topics with a solo solve', weight: 45 },
   { key: 'timed', label: 'Distinct timed solves', weight: 35 },
   { key: 'repeated', label: 'Distinct repeat solves', weight: 20 }
 ];
@@ -45,9 +44,9 @@ const recallViews = {
 const difficultyRank = { Easy: 0, Medium: 1, Hard: 2 };
 const savedPracticeSessionKey = 'recall-lab-sprint-session';
 
-let session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
+let session = { mode: 'browse', topic: '', cards: problems, index: 0 };
 let questionGridOpen = true;
-let activePattern = null;
+let activeTopic = null;
 let boardRecall = null;
 let pendingAttempt = null;
 let activePage = null;
@@ -252,7 +251,7 @@ function renderRevisits() {
   byId('revisit-list').replaceChildren(...old.slice(0, 6).map(({ title, solvedAt }) => {
     const problem = problemMap.get(title);
     const age = Math.floor((Date.now() - solvedAt) / 86_400_000);
-    return problemAction(problem, 'Review', problem.pattern + ' · Solved ' + quantity(age, 'day') + ' ago', 'Review');
+    return problemAction(problem, 'Review', problem.topic + ' · Solved ' + quantity(age, 'day') + ' ago', 'Review');
   }));
 }
 
@@ -304,35 +303,35 @@ function renderStarDrills(metrics) {
     ...codingGaps.map(gap => ({ ...gap, reason: 'Needed practice coding ' + gap.problem.title + '.' }))
   ].sort((a, b) => b.weight - a.weight || b.at - a.at);
   const solo = new Set(progress.attempts.filter(attempt => attempt.outcome === 'solo').map(attempt => attempt.title));
-  const suggestions = metrics.patterns.filter(pattern => pattern.independent < pattern.total)
-    .map(pattern => {
-      const problem = patternMap.get(pattern.name).filter(card => !solo.has(card.title))
+  const suggestions = metrics.topics.filter(topic => topic.independent < topic.total)
+    .map(topic => {
+      const problem = topicMap.get(topic.name).filter(card => !solo.has(card.title))
         .sort((a, b) => Number(deckHistory.has(a.title)) - Number(deckHistory.has(b.title)) ||
           difficultyRank[a.difficulty] - difficultyRank[b.difficulty])[0];
       return {
-        pattern: pattern.name,
         problem,
-        coverage: pattern.independent / pattern.total,
-        reason: pattern.independent + ' of ' + pattern.total + ' solved independently.'
+        coverage: topic.independent / topic.total,
+        reason: topic.independent + ' of ' + topic.total + ' solved independently.'
       };
     })
     .sort((a, b) => a.coverage - b.coverage ||
       difficultyRank[a.problem.difficulty] - difficultyRank[b.problem.difficulty]);
   const selected = new Map();
   for (const suggestion of [...recent, ...suggestions]) {
-    if (!selected.has(suggestion.pattern)) selected.set(suggestion.pattern, suggestion);
+    const topic = suggestion.problem.topic;
+    if (!selected.has(topic)) selected.set(topic, suggestion);
     if (selected.size === 3) break;
   }
   byId('star-drills').hidden = !selected.size;
-  byId('star-drill-list').replaceChildren(...[...selected.values()].map(({ pattern, problem, reason }) => {
+  byId('star-drill-list').replaceChildren(...[...selected].map(([topic, { problem, reason }]) => {
     const row = element('div', undefined, 'star-drill');
     const label = element('div');
-    label.append(element('strong', pattern), element('p', reason));
+    label.append(element('strong', topic), element('p', reason));
     const button = element('button', 'Drill', 'button secondary');
     button.type = 'button';
-    button.dataset.drillPattern = pattern;
+    button.dataset.drillTopic = topic;
     button.dataset.startProblem = problem.title;
-    button.setAttribute('aria-label', 'Drill ' + pattern);
+    button.setAttribute('aria-label', 'Drill ' + topic);
     row.append(label, button);
     return row;
   }));
@@ -380,12 +379,16 @@ const boardAttemptStatuses = {
 };
 
 const librarySortLabels = {
-  name: { label: 'Pattern', ascending: 'A to Z', descending: 'Z to A' },
+  name: { label: 'Topic', ascending: 'A to Z', descending: 'Z to A' },
   total: { label: 'Questions', ascending: 'fewest first', descending: 'most first' },
   solved: { label: 'Solved', ascending: 'fewest first', descending: 'most first' }
 };
 const librarySortButtons = document.querySelectorAll('[data-library-sort]');
-let librarySort = { key: 'name', direction: 1 };
+let librarySort = { key: null, direction: 1 };
+
+function topicRoute(topic) {
+  return '#patterns/' + encodeURIComponent(topic);
+}
 
 function renderLibrary() {
   const { key, direction } = librarySort;
@@ -402,25 +405,29 @@ function renderLibrary() {
       : label + ', sort ' + nextOrder);
   }
 
-  const patterns = [...dashboardMetrics.patterns].sort((a, b) => {
-    const nameOrder = a.name.localeCompare(b.name);
-    return key === 'name' ? direction * nameOrder : direction * (a[key] - b[key]) || nameOrder;
-  });
+  const counts = new Map(dashboardMetrics.topics.map(topic => [topic.name, topic]));
+  const topics = [...topicMap.keys()].map(name => counts.get(name));
+  if (key) {
+    topics.sort((a, b) => {
+      const nameOrder = a.name.localeCompare(b.name);
+      return key === 'name' ? direction * nameOrder : direction * (a[key] - b[key]) || nameOrder;
+    });
+  }
   let totalQuestions = 0;
-  const rows = patterns.map(pattern => {
-    totalQuestions += pattern.total;
+  const rows = topics.map(topic => {
+    totalQuestions += topic.total;
     const row = element('div', undefined, 'pattern');
     const link = element('a', undefined, 'pattern-link');
-    link.href = '#patterns/' + encodeURIComponent(pattern.name);
+    link.href = topicRoute(topic.name);
     const solved = element('div', undefined, 'pattern-solved');
-    const bar = progressBar('progress', pattern.name + ' questions solved', pattern.solved, pattern.total);
-    bar.title = pattern.solved + ' / ' + pattern.total + ' questions solved';
-    solved.append(element('span', pattern.solved + ' / ' + pattern.total + ' solved (' + pattern.independent + ' solo in Go)'), bar);
-    link.append(element('strong', pattern.name), element('span', quantity(pattern.total, 'question'), 'pattern-count'), solved);
+    const bar = progressBar('progress', topic.name + ' questions solved', topic.solved, topic.total);
+    bar.title = topic.solved + ' / ' + topic.total + ' questions solved';
+    solved.append(element('span', topic.solved + ' / ' + topic.total + ' solved (' + topic.independent + ' solo in Go)'), bar);
+    link.append(element('strong', topic.name), element('span', quantity(topic.total, 'question'), 'pattern-count'), solved);
     row.append(link);
     return row;
   });
-  byId('library-count').textContent = quantity(rows.length, 'pattern') + ' · ' + quantity(totalQuestions, 'question');
+  byId('library-count').textContent = quantity(rows.length, 'topic') + ' · ' + quantity(totalQuestions, 'question');
   byId('pattern-list').replaceChildren(...rows);
 }
 
@@ -503,8 +510,8 @@ function questionTile(problem, action, title = problem.title) {
 }
 
 function renderQuestionBrowser() {
-  const pattern = byId('review-pattern').value;
-  const questions = patternMap.get(pattern) ?? problems;
+  const topic = byId('review-pattern').value;
+  const questions = topicMap.get(topic) ?? problems;
   byId('question-browser-count').textContent = quantity(questions.length, 'question');
   const current = session.mode === 'browse' ? session.cards[session.index]?.title : undefined;
   const grid = byId('question-browser-grid');
@@ -613,12 +620,12 @@ function renderBoardQuestion(problem, index, recallDue) {
   const leetcode = byId('board-question-leetcode');
   leetcode.href = problem.url;
   leetcode.setAttribute('aria-label', problem.title + ' on LeetCode (opens in new tab)');
-  byId('board-recall-next').hidden = index + 1 >= patternMap.get(activePattern).length;
+  byId('board-recall-next').hidden = index + 1 >= topicMap.get(activeTopic).length;
   renderBoardRecall();
 }
 
 function selectBoardQuestion(title) {
-  if (activePage !== 'patterns' || !patternMap.get(activePattern)?.some(problem => problem.title === title)) return;
+  if (activePage !== 'patterns' || !topicMap.get(activeTopic)?.some(problem => problem.title === title)) return;
   if (title !== boardRecall?.title || progress.reviews[title]?.due <= Date.now()) {
     boardRecall = null;
     renderPatternBoard(title);
@@ -652,7 +659,7 @@ function renderBoardRecall() {
 }
 
 function useBoardRecall(action) {
-  if (activePage !== 'patterns' || !activePattern || !boardRecall) return;
+  if (activePage !== 'patterns' || !activeTopic || !boardRecall) return;
   const current = updateRecallChoice(boardRecall);
   const next = transitionRecall(current, action);
   if (next === current) return;
@@ -697,7 +704,7 @@ function renderBoardSchedule(due, scheduled) {
 }
 
 function renderPatternBoard(title = boardRecall?.title) {
-  const cards = patternMap.get(activePattern);
+  const cards = topicMap.get(activeTopic);
   if (!cards) return;
   const now = Date.now();
   const schedules = progress.recallSchedules();
@@ -706,7 +713,7 @@ function renderPatternBoard(title = boardRecall?.title) {
   const due = entries.filter(entry => entry.schedule.due <= now);
   const scheduled = entries.filter(entry => entry.schedule.due > now);
   const selected = cards.find(problem => problem.title === title) ?? due[0]?.problem ?? cards[0];
-  byId('pattern-board-title').textContent = activePattern;
+  byId('pattern-board-title').textContent = activeTopic;
   byId('pattern-board-count').textContent = quantity(cards.length, 'question');
   renderQuestionTiles(byId('board-question-grid'), cards, 'boardQuestion', { currentTitle: selected.title, board: true });
   renderBoardQuestion(selected, cards.indexOf(selected), schedules.get(selected.title)?.due <= now);
@@ -714,10 +721,10 @@ function renderPatternBoard(title = boardRecall?.title) {
 }
 
 function renderPatterns() {
-  byId('pattern-directory').hidden = Boolean(activePattern);
-  byId('pattern-board').hidden = !activePattern;
-  byId('patterns').setAttribute('aria-labelledby', activePattern ? 'pattern-board-title' : 'patterns-title');
-  if (activePattern) renderPatternBoard();
+  byId('pattern-directory').hidden = Boolean(activeTopic);
+  byId('pattern-board').hidden = !activeTopic;
+  byId('patterns').setAttribute('aria-labelledby', activeTopic ? 'pattern-board-title' : 'patterns-title');
+  if (activeTopic) renderPatternBoard();
   else renderLibrary();
 }
 
@@ -779,25 +786,26 @@ function setPage() {
     history.replaceState(null, '', '#patterns');
     route = 'patterns';
   }
-  let pattern = null;
+  let topic = null;
   if (route.startsWith('patterns/')) {
     try {
       const name = decodeURIComponent(route.slice('patterns/'.length));
-      if (patternMap.has(name)) pattern = name;
+      topic = topicMap.has(name) ? name : roadmapTopicForPattern.get(name) ?? null;
+      if (topic && topic !== name) history.replaceState(null, '', topicRoute(topic));
     } catch {
       // Invalid encoded pattern names return to the library.
     }
-    if (!pattern) history.replaceState(null, '', '#patterns');
+    if (!topic) history.replaceState(null, '', '#patterns');
     route = 'patterns';
   }
   const page = ['overview', 'concurrency', 'patterns', 'review'].includes(route) ? route : 'overview';
-  const changed = page !== activePage || pattern !== activePattern;
+  const changed = page !== activePage || topic !== activeTopic;
   if (changed && dialog.open) {
     pendingAttempt = null;
     dialog.close();
   }
-  if (pattern !== activePattern) boardRecall = null;
-  activePattern = pattern;
+  if (topic !== activeTopic) boardRecall = null;
+  activeTopic = topic;
   for (const node of document.querySelectorAll('.page')) node.hidden = node.id !== page;
   for (const link of document.querySelectorAll('[data-page]')) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
@@ -819,11 +827,11 @@ function setPage() {
       renderDeckRecall();
     }
   }
-  if (changed && (activePage || pattern)) {
+  if (changed && (activePage || topic)) {
     notice('');
     reviewFeedback();
     window.scrollTo(0, 0);
-    byId(pattern ? 'pattern-board-title' : page + '-title').focus({ preventScroll: true });
+    byId(topic ? 'pattern-board-title' : page + '-title').focus({ preventScroll: true });
   }
   activePage = page;
 }
@@ -847,26 +855,26 @@ function browseQuestions() {
   byId('question-browser-title').focus({ preventScroll: true });
 }
 
-function reviewPlan(pattern) {
+function reviewPlan(topic) {
   const schedules = progress.recallSchedules();
-  const ready = progress.dueCards(schedules).filter(card => !pattern || card.pattern === pattern);
+  const ready = progress.dueCards(schedules).filter(card => !topic || card.topic === topic);
   const due = ready.filter(card => schedules.has(card.title));
   const newCards = ready.filter(card => !schedules.has(card.title));
-  const patterns = new Set();
-  const firstOfEachPattern = newCards.filter(card => {
-    if (patterns.has(card.pattern)) return false;
-    patterns.add(card.pattern);
+  const topics = new Set();
+  const firstOfEachTopic = newCards.filter(card => {
+    if (topics.has(card.topic)) return false;
+    topics.add(card.topic);
     return true;
   });
-  const mixed = new Set(firstOfEachPattern);
-  const cards = [...due, ...firstOfEachPattern, ...newCards.filter(card => !mixed.has(card))].slice(0, sessionSize);
+  const mixed = new Set(firstOfEachTopic);
+  const cards = [...due, ...firstOfEachTopic, ...newCards.filter(card => !mixed.has(card))].slice(0, sessionSize);
   return { due, newCards, cards };
 }
 
 function refreshReviewSession() {
   if (session.mode === 'today' && session.task === 'review') return replaceReviewQueue(buildDailyPractice(progress).reviews);
   if (session.mode !== 'due') return false;
-  const { due, newCards } = reviewPlan(session.pattern);
+  const { due, newCards } = reviewPlan(session.topic);
   const eligible = new Set(session.dueOnly ? due : [...due, ...newCards]);
   const current = session.cards[session.index];
   const cards = session.cards.filter(card => eligible.has(card) || card.title === session.firstTitle);
@@ -876,16 +884,16 @@ function refreshReviewSession() {
   return true;
 }
 
-function studyPattern(pattern, title, mode = 'browse', dueOnly = false) {
+function studyTopic(topic, title, mode = 'browse', dueOnly = false) {
   questionGridOpen = false;
-  const cards = pattern ? patternMap.get(pattern) : problems;
-  const plan = mode === 'due' ? reviewPlan(pattern) : null;
+  const cards = topic ? topicMap.get(topic) : problems;
+  const plan = mode === 'due' ? reviewPlan(topic) : null;
   let queue = plan ? (dueOnly ? plan.due.slice(0, sessionSize) : plan.cards) : cards;
   const first = mode === 'due' && title ? cards.find(card => card.title === title) : null;
   if (first) queue = [first, ...queue.filter(card => card !== first)].slice(0, sessionSize);
   session = {
     mode,
-    pattern,
+    topic,
     cards: queue,
     index: title ? Math.max(0, queue.findIndex(card => card.title === title)) : 0,
     size: queue.length,
@@ -893,7 +901,7 @@ function studyPattern(pattern, title, mode = 'browse', dueOnly = false) {
     dueOnly,
     firstTitle: first?.title
   };
-  byId('review-pattern').value = pattern;
+  byId('review-pattern').value = topic;
   renderCard();
   showReview();
 }
@@ -1072,7 +1080,7 @@ function resetBoardRecall(now = Date.now()) {
 
 function undoCardLog(button) {
   const { undoId, undoLog: kind, undoTitle: title } = button.dataset;
-  const onBoard = activePage === 'patterns' && Boolean(activePattern);
+  const onBoard = activePage === 'patterns' && Boolean(activeTopic);
   const current = onBoard ? boardRecall?.title : currentStudyCard()?.title;
   const undoGroup = byId(onBoard ? 'board-undo-actions' : 'deck-undo-actions');
   if ((!onBoard && activePage !== 'review') || !undoGroup.contains(button) || !undoId || title !== current) return;
@@ -1228,7 +1236,7 @@ function renderProgressScope() {
   notice('');
 
   if (boardRecall) resetBoardRecall();
-  session = { mode: 'browse', pattern: '', cards: problems, index: 0 };
+  session = { mode: 'browse', topic: '', cards: problems, index: 0 };
   byId('review-pattern').value = '';
   restorePracticeSession();
   if (activePage === 'review' && isPracticeQueue()) questionGridOpen = false;
@@ -1447,7 +1455,7 @@ function refreshTimedRecall(now = Date.now()) {
   if (!crossed) return;
   if (activePage === 'overview') renderTodayPractice();
   if (activePage === 'concurrency') renderConcurrency();
-  if (activePage === 'patterns' && activePattern) {
+  if (activePage === 'patterns' && activeTopic) {
     if (becameDue(schedules.get(boardRecall?.title))) resetBoardRecall(now);
     renderPatternBoard();
   }
@@ -1672,7 +1680,7 @@ historyForm.addEventListener('submit', async event => {
   }
 });
 
-for (const [name, cards] of patternMap) {
+for (const [name, cards] of topicMap) {
   const option = element('option', name + ' · ' + quantity(cards.length, 'question'));
   option.value = name;
   byId('review-pattern').append(option);
@@ -1692,10 +1700,10 @@ document.addEventListener('click', event => {
     const { reviews, drill } = buildDailyPractice(progress);
     if (reviews.length) openPracticeSession('today', 'review', reviews);
     else if (drill) openPracticeSession('today', 'drills', [drill]);
-  } else if (button.dataset.drillPattern) {
-    studyPattern(button.dataset.drillPattern, button.dataset.startProblem, 'due');
+  } else if (button.dataset.drillTopic) {
+    studyTopic(button.dataset.drillTopic, button.dataset.startProblem, 'due');
   } else if (button.dataset.deckQuestion) {
-    studyPattern(byId('review-pattern').value, button.dataset.deckQuestion);
+    studyTopic(byId('review-pattern').value, button.dataset.deckQuestion);
     byId('card-title').focus({ preventScroll: true });
   } else if (button.dataset.boardQuestion) {
     selectBoardQuestion(button.dataset.boardQuestion);
@@ -1704,17 +1712,17 @@ document.addEventListener('click', event => {
   } else if (button.dataset.undoLog) {
     if (event.detail <= 1) undoCardLog(button);
   } else if (button.dataset.action === 'review-due') {
-    studyPattern(activePage === 'review' ? byId('review-pattern').value : '', null, 'due', true);
+    studyTopic(activePage === 'review' ? byId('review-pattern').value : '', null, 'due', true);
   } else if (button.dataset.problem) {
     const problem = problemMap.get(button.dataset.problem);
-    studyPattern(problem.pattern, problem.title);
+    studyTopic(problem.topic, problem.title);
   } else if (button.dataset.rating) {
     useDeckRecall(button.dataset.rating);
   }
 });
 
 byId('board-recall-next').addEventListener('click', () => {
-  const cards = patternMap.get(activePattern);
+  const cards = topicMap.get(activeTopic);
   const index = cards?.findIndex(problem => problem.title === boardRecall?.title);
   if (index >= 0 && cards[index + 1]) selectBoardQuestion(cards[index + 1].title);
 });
@@ -1762,7 +1770,7 @@ function openAttemptDialog(problem, source) {
 
 byId('log').addEventListener('click', () => openAttemptDialog(currentStudyCard(), 'review'));
 byId('board-log-attempt').addEventListener('click', () => {
-  if (activePage !== 'patterns' || !activePattern) return;
+  if (activePage !== 'patterns' || !activeTopic) return;
   const problem = problemMap.get(boardRecall?.title);
   if (!problem) return;
   recordStudyActivity();

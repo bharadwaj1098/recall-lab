@@ -7,12 +7,12 @@
   <title>Recall Lab | NeetCode 150 in Go</title>
   <link rel="manifest" href="./recall-lab.webmanifest">
   <link rel="stylesheet" href="./styles.css?v=library-solved-recall-30">
-  <script defer src="./catalog.js?v=problem-solutions-18"></script>
+  <script defer src="./catalog.js?v=roadmap-topics-32"></script>
   <script defer src="./flashcards.js?v=problem-solutions-18"></script>
   <script defer src="./concurrency.js?v=problem-solutions-18"></script>
   <script defer src="./atlas-history.js"></script>
   <script defer src="./recall.js?v=repeat-recall-31"></script>
-  <script defer src="./progress.js?v=repeat-recall-31"></script>
+  <script defer src="./progress.js?v=roadmap-topics-32"></script>
   <script defer src="./sprint.js?v=spaced-recall-20"></script>
   <script defer src="./daily-practice.js?v=daily-practice-23"></script>
   <script defer src="./leetcode-profile.js?v=leetcode-backoff-21"></script>
@@ -20,7 +20,7 @@
   <script defer src="./cloud-store.js?v=daily-practice-23"></script>
   <script defer src="./cloud-sync.js?v=undo-logs-22"></script>
   <script defer src="./recall-reminders.js?v=daily-practice-23"></script>
-  <script defer src="./app.js?v=repeat-recall-31"></script>
+  <script defer src="./app.js?v=roadmap-topics-32"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -94,7 +94,7 @@
           <div id="readiness-gates" class="gates"></div>
           <details class="method">
             <summary>How the score works</summary>
-            <p>Pattern coverage is worth 45 points, timed solves 35, and repeat solves 20. Each measure earns points up to its displayed target. The targets are practice benchmarks for this deck.</p>
+            <p>Topic coverage is worth 45 points, timed solves 35, and repeat solves 20. Each measure earns points up to its displayed target. The targets are practice benchmarks for this deck.</p>
             <p>A timed solve counts when you code it in Go without hints, explain the approach and complexity, and finish within 35 minutes, or 45 on a Hard problem. A repeat counts when you solve the same problem without hints at least 24 hours apart.</p>
           </details>
         </article>
@@ -117,7 +117,7 @@
               <span><i class="star-key target" aria-hidden="true"></i><span id="star-target"></span></span>
             </div>
             <div class="star-drills" id="star-drills" hidden>
-              <h3>Patterns to drill</h3>
+              <h3>Topics to drill</h3>
               <div id="star-drill-list"></div>
             </div>
           </div>
@@ -206,7 +206,7 @@
           <p id="library-count" class="muted"></p>
         </header>
         <div class="library-sort">
-          <button type="button" data-library-sort="name" aria-controls="pattern-list">Pattern <span aria-hidden="true">↑</span></button>
+          <button type="button" data-library-sort="name" aria-controls="pattern-list">Topic <span aria-hidden="true">↕</span></button>
           <button type="button" data-library-sort="total" aria-controls="pattern-list">Questions <span aria-hidden="true">↕</span></button>
           <button type="button" data-library-sort="solved" aria-controls="pattern-list">Solved <span aria-hidden="true">↕</span></button>
         </div>
@@ -214,7 +214,7 @@
       </div>
 
       <div id="pattern-board" hidden>
-        <a class="text-link pattern-board-back" id="pattern-board-back" href="#patterns">← All patterns</a>
+        <a class="text-link pattern-board-back" id="pattern-board-back" href="#patterns">← All topics</a>
         <header class="board-heading">
           <h1 id="pattern-board-title" tabindex="-1"></h1>
           <p class="muted" id="pattern-board-count"></p>
@@ -300,8 +300,8 @@
         <span id="review-sprint-info"></span>
       </div>
       <div class="review-tools" id="neetcode-review-tools">
-        <label class="field">Pattern
-          <select id="review-pattern"><option value="">All patterns</option></select>
+        <label class="field">Topic
+          <select id="review-pattern"><option value="">All topics</option></select>
         </label>
         <div>
           <button class="button secondary" id="browse" type="button" aria-controls="question-browser">Browse questions</button>

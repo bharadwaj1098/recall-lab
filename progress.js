@@ -31,6 +31,8 @@ class PracticeProgress {
     ]],
     ['Expert', ['Bounded shortest path', 'Minimum spanning tree', 'Eulerian path', 'Interval DP']]
   ];
+  static #starGroupByPattern = new Map(PracticeProgress.#starMapGroups.flatMap(([name, patterns]) =>
+    patterns.map(pattern => [pattern, name])));
 
   constructor(problems, extraProblems = [], { onChange } = {}) {
     this.problems = problems;
@@ -443,54 +445,39 @@ class PracticeProgress {
     }
 
     const totals = { reviewed: 0, independent: 0, covered: 0, timed: 0, repeated: 0 };
-    const patterns = new Map();
+    const topicCounts = new Map();
+    const starCounts = new Map(PracticeProgress.#starMapGroups.map(([name]) =>
+      [name, { name, total: 0, independent: 0, historical: 0 }]));
     const historicalKeys = new Set(this.solveHistory.map(record => deckProblemKey(record.title)));
     const historyMatches = new Set();
     const includeHistory = this.storageScope !== null;
-    for (const { title, pattern, difficulty } of this.problems) {
-      const counts = patterns.get(pattern) ?? { name: pattern, total: 0, solved: 0, reviewed: 0, independent: 0, timed: 0, historical: 0 };
-      patterns.set(pattern, counts);
+    for (const { title, pattern, topic = pattern, difficulty } of this.problems) {
+      const counts = topicCounts.get(topic) ?? { name: topic, total: 0, solved: 0, independent: 0 };
+      topicCounts.set(topic, counts);
       counts.total++;
+      const star = starCounts.get(PracticeProgress.#starGroupByPattern.get(pattern));
+      if (star) star.total++;
       const titleKey = deckProblemKey(title);
       const hasHistoricalSolve = historicalKeys.has(titleKey);
       if (goSolves.has(title) || (includeHistory && hasHistoricalSolve)) counts.solved++;
       if (hasHistoricalSolve) {
-        counts.historical++;
+        if (star) star.historical++;
         historyMatches.add(titleKey);
       }
-      if (Object.hasOwn(this.reviews, title)) {
-        counts.reviewed++;
-        totals.reviewed++;
-      }
+      if (Object.hasOwn(this.reviews, title)) totals.reviewed++;
 
       const evidence = soloByTitle.get(title);
       if (!evidence) continue;
       counts.independent++;
+      if (star) star.independent++;
       totals.independent++;
-      if (evidence.explainedMinutes <= (difficulty === 'Hard' ? 45 : 35)) {
-        counts.timed++;
-        totals.timed++;
-      }
+      if (evidence.explainedMinutes <= (difficulty === 'Hard' ? 45 : 35)) totals.timed++;
       if (evidence.latest - evidence.earliest >= PracticeProgress.#day) totals.repeated++;
     }
 
-    const counts = [...patterns.values()];
-    totals.covered = counts.filter(pattern => pattern.independent > 0).length;
-    const starMap = PracticeProgress.#starMapGroups.map(([name, groupPatterns]) => {
-      let total = 0;
-      let independent = 0;
-      let historical = 0;
-      for (const pattern of groupPatterns) {
-        const counts = patterns.get(pattern);
-        if (!counts) continue;
-        total += counts.total;
-        independent += counts.independent;
-        historical += counts.historical;
-      }
-      return { name, total, independent, historical };
-    });
-
-    return { ...totals, attempts, patterns: counts, starMap, historyMatches };
+    const topics = [...topicCounts.values()];
+    totals.covered = topics.filter(topic => topic.independent > 0).length;
+    return { ...totals, attempts, topics, starMap: [...starCounts.values()], historyMatches };
   }
 
   get #activeStorageKey() {
